@@ -6,14 +6,27 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from backend.errors import TwiggyError
 from backend.geo import CITY_CENTRES, MAX_KM_FROM_CENTRE, distance_km
 from backend.models import AccessToken, Address, User, utc_now
+from backend.services.allergens import normalise_allergens
+from backend.services.rate_limit import count_attempt, enforce_rate_limit, reject_if_limit_reached
 
 SESSION_LIFETIME = timedelta(days=7)
 MCP_TOKEN_LIFETIME = timedelta(days=60)
+MAX_MCP_TOKENS = 10
+# Their password is in the README, so nobody may change them for everyone else.
+DEMO_EMAILS = {"demo.veg@example.com", "demo.nonveg@example.com"}
+# High, because this limit also stops the real user until the hour ends.
+FAILED_LOGINS_PER_HOUR = 1000
+# The first guesses of any attacker, among passwords long enough to be accepted.
+COMMON_PASSWORDS = set(
+    "12345678 123456789 1234567890 password password1 password123 passw0rd qwertyui qwerty123 "
+    "qwertyuiop 11111111 00000000 abcd1234 abc12345 iloveyou welcome1 welcome123 admin123 "
+    "letmein1 india123 1q2w3e4r sunshine princess football".split()
+)
 
 password_hasher = PasswordHasher()
 # Checked when the email is unknown, so both failures take the same time.
@@ -30,15 +43,23 @@ def build_address(line: str, city: str, lat: float | None, lng: float | None) ->
     return Address(line=line, city=city, lat=lat, lng=lng)
 
 
+def limit_signups(db: Session, ip: str) -> None:
+    enforce_rate_limit(db, f"signup:{ip}", limit=20, window_seconds=3600)
+
+
 def create_user(
     db: Session, email: str, password: str, name: str, profile: dict, address: Address
 ) -> User:
+    if password.lower() in COMMON_PASSWORDS:
+        raise TwiggyError("WEAK_PASSWORD", "This password is too common. Please choose another.")
     user = User(
         email=email.lower(),
         password_hash=password_hasher.hash(password),
         name=name,
         address=address,
-        **profile,
+        diet=profile["diet"],
+        allergens=normalise_allergens(profile["allergens"]),
+        budget=profile["budget"],
     )
     db.add(user)
     try:
@@ -47,6 +68,35 @@ def create_user(
         db.rollback()
         raise TwiggyError("EMAIL_TAKEN", "An account with this email exists.", 409) from error
     return user
+
+
+def lock_profile(db: Session, user: User, will_change: bool = False) -> None:
+    """Read the latest profile, and make other changes to it wait until this one is saved."""
+    user_row = select(User).where(User.id == user.id)
+    address_row = select(Address).where(Address.user_id == user.id)
+    for statement in (user_row, address_row):
+        locked = statement.with_for_update(read=not will_change, key_share=will_change)
+        db.scalars(locked.execution_options(populate_existing=True)).one()
+
+
+def refuse_demo_account(user: User) -> None:
+    if user.email in DEMO_EMAILS:
+        message = "This shared demo account cannot be changed. Please sign up for your own."
+        raise TwiggyError("DEMO_ACCOUNT", message, 403)
+
+
+def update_profile(db: Session, user: User, changes: dict, new_address: Address | None) -> None:
+    """Change only the given fields."""
+    refuse_demo_account(user)
+    lock_profile(db, user, will_change=True)
+    if "allergens" in changes:
+        changes["allergens"] = normalise_allergens(changes["allergens"])
+    for name, value in changes.items():
+        setattr(user, name, value)
+    if new_address is not None:
+        for name in ("line", "city", "lat", "lng"):
+            setattr(user.address, name, getattr(new_address, name))
+    db.commit()
 
 
 def check_login(db: Session, email: str, password: str) -> User:
@@ -61,12 +111,48 @@ def check_login(db: Session, email: str, password: str) -> User:
     return user
 
 
+def log_in(db: Session, ip: str, email: str, password: str) -> User:
+    """Check the login limits, then the password."""
+    enforce_rate_limit(db, f"login-ip:{ip}", limit=50, window_seconds=900)
+    # The key includes the IP so that a stranger's guesses cannot lock out the real user.
+    enforce_rate_limit(db, f"login:{ip}:{email}", limit=10, window_seconds=900)
+    account_key = f"login-account:{email}"
+    reject_if_limit_reached(db, account_key, limit=FAILED_LOGINS_PER_HOUR, window_seconds=3600)
+    try:
+        return check_login(db, email, password)
+    except TwiggyError:
+        count_attempt(db, account_key, window_seconds=3600)
+        raise
+
+
 def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def make_room_for_token(db: Session, user_id: str) -> None:
+    """Refuse a token over the limit. A shared demo account loses its oldest one instead."""
+    tokens = list_mcp_tokens(db, user_id)
+    if len(tokens) < MAX_MCP_TOKENS:
+        return
+    email = db.scalar(select(User.email).where(User.id == user_id))
+    if email not in DEMO_EMAILS:
+        message = f"You already have {MAX_MCP_TOKENS} tokens. Revoke one first."
+        raise TwiggyError("TOKEN_LIMIT", message, 409)
+    db.delete(tokens[0])
+
+
 def issue_token(db: Session, user_id: str, kind: str, label: str) -> tuple[str, AccessToken]:
     """Create a token. The plain value is returned once and never stored."""
+    if kind == "mcp":
+        # Requests for one user take turns, so together they cannot pass the token limit.
+        db.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True))
+    db.execute(
+        delete(AccessToken).where(
+            AccessToken.user_id == user_id, AccessToken.expires_at <= utc_now()
+        )
+    )
+    if kind == "mcp":
+        make_room_for_token(db, user_id)
     plain_token = f"twiggy_{kind}_{secrets.token_urlsafe(32)}"
     lifetime = SESSION_LIFETIME if kind == "session" else MCP_TOKEN_LIFETIME
     record = AccessToken(
@@ -90,8 +176,12 @@ def find_user_by_token(db: Session, token: str, kinds: tuple[str, ...]) -> User 
             AccessToken.kind.in_(kinds),
             AccessToken.expires_at > utc_now(),
         )
+        .options(joinedload(User.address))
     )
-    return db.scalar(statement)
+    user = db.scalar(statement)
+    # Hand the connection back, or waiting requests could hold every connection and stall.
+    db.commit()
+    return user
 
 
 def list_mcp_tokens(db: Session, user_id: str) -> list[AccessToken]:
@@ -99,9 +189,10 @@ def list_mcp_tokens(db: Session, user_id: str) -> list[AccessToken]:
     return list(db.scalars(statement.order_by(AccessToken.created_at)))
 
 
-def revoke_mcp_token(db: Session, user_id: str, token_id: str) -> None:
+def revoke_mcp_token(db: Session, user: User, token_id: str) -> None:
+    refuse_demo_account(user)
     statement = delete(AccessToken).where(
-        AccessToken.id == token_id, AccessToken.user_id == user_id, AccessToken.kind == "mcp"
+        AccessToken.id == token_id, AccessToken.user_id == user.id, AccessToken.kind == "mcp"
     )
     result = db.execute(statement)
     db.commit()

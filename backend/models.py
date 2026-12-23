@@ -62,6 +62,7 @@ class User(Base):
     __table_args__ = (
         CheckConstraint("diet in ('veg', 'jain', 'eggetarian', 'nonveg')", name="diet_known"),
         CheckConstraint("budget is null or budget > 0", name="budget_positive"),
+        CheckConstraint("email = lower(email)", name="email_lower_case"),
     )
 
     id: Mapped[str] = mapped_column(primary_key=True, default=new_id)
@@ -119,7 +120,8 @@ class Cart(Base):
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
     restaurant_id: Mapped[str | None] = mapped_column(ForeignKey("restaurants.id"))
-    # Allergens named in chat, enforced on top of the profile until the order is placed.
+    # Limits named in chat, enforced on top of the profile until the order is placed.
+    extra_diets: Mapped[list[str]] = mapped_column(default=list)
     extra_allergens: Mapped[list[str]] = mapped_column(default=list)
     version: Mapped[int] = mapped_column(default=0)
     restaurant: Mapped[Restaurant | None] = relationship()
@@ -144,12 +146,15 @@ class Confirmation(Base):
     """Proof that one user previewed one exact cart."""
 
     __tablename__ = "confirmations"
+    __table_args__ = (CheckConstraint("total > 0", name="total_positive"),)
 
     id: Mapped[str] = mapped_column(primary_key=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     cart_version: Mapped[int]
     total: Mapped[int]
     delivery_address: Mapped[str]
+    delivery_lat: Mapped[float]
+    delivery_lng: Mapped[float]
     is_second_step: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = mapped_column(default=utc_now)
     expires_at: Mapped[datetime]
@@ -160,6 +165,7 @@ class Order(Base):
     __tablename__ = "orders"
     __table_args__ = (
         UniqueConstraint("confirmation_id", name="one_order_per_confirmation"),
+        CheckConstraint("total > 0", name="total_positive"),
         Index("orders_by_user", "user_id", "placed_at"),
     )
 
@@ -170,6 +176,8 @@ class Order(Base):
     total: Mapped[int]
     eta_minutes: Mapped[int]
     delivery_address: Mapped[str]
+    delivery_lat: Mapped[float]
+    delivery_lng: Mapped[float]
     placed_at: Mapped[datetime] = mapped_column(default=utc_now)
     cancelled_at: Mapped[datetime | None]
     restaurant: Mapped[Restaurant] = relationship()
@@ -182,6 +190,10 @@ class OrderItem(Base):
     """A copy of the dish name and price at the time of ordering."""
 
     __tablename__ = "order_items"
+    __table_args__ = (
+        CheckConstraint("quantity > 0", name="quantity_positive"),
+        CheckConstraint("unit_price > 0", name="unit_price_positive"),
+    )
 
     order_id: Mapped[str] = mapped_column(
         ForeignKey("orders.id", ondelete="CASCADE"), primary_key=True

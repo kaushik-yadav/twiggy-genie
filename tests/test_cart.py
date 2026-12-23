@@ -1,0 +1,256 @@
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+from sqlalchemy import select
+
+from backend.models import Cart
+from backend.services import carts
+
+# R001 in Bengaluru: D0001 veg, D0002 chicken, D0005 Jain, D0010 has peanut.
+VEG_DISH, CHICKEN_DISH, JAIN_DISH, PEANUT_DISH = "D0001", "D0002", "D0005", "D0010"
+OTHER_RESTAURANT_DISH = "D0153"
+CLOSED_RESTAURANT_DISH = "D0301"
+MUMBAI_DISH = "D0026"
+
+
+def add(client, dish_id, quantity=1, **options):
+    body = {"dish_id": dish_id, "quantity": quantity, **options}
+    return client.post("/api/cart/items", json=body)
+
+
+def error_code(response):
+    return response.json()["error"]["code"]
+
+
+def test_add_update_and_remove(sign_up):
+    client = sign_up()
+    assert client.get("/api/cart").json()["items"] == []
+    add(client, VEG_DISH)
+    cart = add(client, VEG_DISH, 2).json()
+    assert [(line["dish_id"], line["quantity"]) for line in cart["items"]] == [(VEG_DISH, 3)]
+    assert cart["total"] == 343 * 3
+    cart = client.put(f"/api/cart/items/{VEG_DISH}", json={"quantity": 2}).json()
+    assert cart["total"] == 686
+    cart = client.put(f"/api/cart/items/{VEG_DISH}", json={"quantity": 0}).json()
+    assert (cart["items"], cart["total"], cart["restaurant_id"]) == ([], 0, None)
+
+
+def test_eta_uses_the_slowest_dish(sign_up):
+    client = sign_up()
+    fast = add(client, VEG_DISH).json()["eta_minutes"]
+    slow = add(client, JAIN_DISH).json()["eta_minutes"]
+    assert slow - fast == 20
+    # The menu's times are checked against the dataset, and include the travel time.
+    menu = client.get("/api/restaurants/R001/menu").json()
+    menu_times = {dish["dish_id"]: dish["eta_minutes"] for dish in menu["dishes"]}
+    assert (fast, slow) == (menu_times[VEG_DISH], menu_times[JAIN_DISH])
+
+
+@pytest.mark.parametrize(
+    ("profile", "dish_id", "code"),
+    [
+        ({"allergens": ["peanut"]}, PEANUT_DISH, "ALLERGEN_CONFLICT"),
+        ({"diet": "veg"}, CHICKEN_DISH, "DIET_CONFLICT"),
+        ({"diet": "eggetarian"}, CHICKEN_DISH, "DIET_CONFLICT"),
+        ({"diet": "jain"}, VEG_DISH, "DIET_CONFLICT"),
+        ({}, CLOSED_RESTAURANT_DISH, "RESTAURANT_CLOSED"),
+        ({}, MUMBAI_DISH, "OUT_OF_DELIVERY_AREA"),
+    ],
+)
+def test_unsafe_dishes_never_enter_the_cart(sign_up, profile, dish_id, code):
+    client = sign_up(**profile)
+    response = add(client, dish_id)
+    assert response.status_code == 409
+    assert error_code(response) == code
+    assert client.get("/api/cart").json()["items"] == []
+
+
+def test_allergen_named_in_chat_is_remembered(sign_up):
+    client = sign_up()
+    add(client, VEG_DISH, exclude_allergens=["peanuts"])
+    assert error_code(add(client, PEANUT_DISH)) == "ALLERGEN_CONFLICT"
+
+
+def test_allergens_named_in_chat_add_up_until_the_cart_is_cleared(sign_up):
+    client = sign_up()
+    add(client, VEG_DISH, exclude_allergens=["peanut"])
+    assert add(client, VEG_DISH, exclude_allergens=["egg"]).json()["applied_allergens"] == [
+        "egg",
+        "peanut",
+    ]
+    assert client.get("/api/restaurants").json()["applied_limits"]["allergens"] == ["egg", "peanut"]
+    assert client.delete("/api/cart").json()["applied_allergens"] == []
+
+
+def test_every_cart_change_makes_a_new_version(sign_up, db):
+    client = sign_up()
+    user_id = client.get("/api/me").json()["id"]
+    changes = [
+        lambda: add(client, VEG_DISH),
+        lambda: add(client, VEG_DISH),
+        lambda: add(client, "D9999", exclude_allergens=["egg"]),
+        lambda: client.put(f"/api/cart/items/{VEG_DISH}", json={"quantity": 1}),
+        lambda: client.delete("/api/cart"),
+    ]
+    versions = []
+    for change in changes:
+        change()
+        versions.append(db.scalar(select(Cart.version).where(Cart.user_id == user_id)))
+        db.commit()
+    assert versions == [1, 2, 3, 4, 5]
+
+
+def test_cart_has_no_delivery_time_after_moving_city(sign_up):
+    client = sign_up(city="Bengaluru")
+    add(client, VEG_DISH)
+    client.patch("/api/me", json={"address": {"line": "1 New Road", "city": "Mumbai"}})
+    cart = client.get("/api/cart").json()
+    assert cart["eta_minutes"] is None
+    assert "cannot deliver" in cart["problems"][0]
+
+
+def test_misspelled_fields_are_rejected(sign_up):
+    assert add(sign_up(), PEANUT_DISH, allergens=["peanut"]).status_code == 422
+
+
+def test_diet_named_in_chat_is_enforced_until_the_order(sign_up):
+    client = sign_up(diet="nonveg")
+    add(client, JAIN_DISH, diet="Jain")
+    assert error_code(add(client, VEG_DISH)) == "DIET_CONFLICT"
+    assert client.get("/api/cart").json()["applied_diets"] == ["jain"]
+
+
+def test_diet_named_in_chat_cannot_loosen_the_profile(sign_up):
+    assert error_code(add(sign_up(diet="veg"), CHICKEN_DISH, diet="nonveg")) == "DIET_CONFLICT"
+
+
+def test_allergen_is_remembered_even_when_the_dish_is_refused(sign_up):
+    client = sign_up()
+    refused = add(client, PEANUT_DISH, exclude_allergens=["peanuts"])
+    assert error_code(refused) == "ALLERGEN_CONFLICT"
+    assert error_code(add(client, PEANUT_DISH)) == "ALLERGEN_CONFLICT"
+    menu = client.get("/api/restaurants/R001/menu").json()
+    assert menu["applied_allergens"] == ["peanut"]
+    assert not any(dish["can_order"] for dish in menu["dishes"] if "peanut" in dish["allergens"])
+
+
+def test_allergen_is_remembered_after_any_kind_of_refusal(sign_up):
+    first = sign_up()
+    add(first, VEG_DISH)
+    refused = add(first, OTHER_RESTAURANT_DISH, exclude_allergens=["peanut"])
+    assert error_code(refused) == "DIFFERENT_RESTAURANT"
+    assert error_code(add(first, PEANUT_DISH)) == "ALLERGEN_CONFLICT"
+
+    second = sign_up()
+    refused = add(second, "D9999", exclude_allergens=["peanut"])
+    assert error_code(refused) == "DISH_NOT_FOUND"
+    assert error_code(add(second, PEANUT_DISH)) == "ALLERGEN_CONFLICT"
+
+
+def test_named_allergen_survives_a_clear_in_the_middle_of_an_add(sign_up, monkeypatch):
+    client = sign_up()
+    real_get_cart = carts.get_cart
+    calls = []
+
+    def get_cart_after_a_clear(db, user, lock=False):
+        calls.append(user.id)
+        if len(calls) == 2:
+            client.delete("/api/cart")
+        return real_get_cart(db, user, lock)
+
+    monkeypatch.setattr(carts, "get_cart", get_cart_after_a_clear)
+    refused = add(client, PEANUT_DISH, exclude_allergens=["peanut"])
+    assert len(calls) == 3
+    assert error_code(refused) == "ALLERGEN_CONFLICT"
+    assert client.get("/api/cart").json()["items"] == []
+
+
+def test_reading_a_cart_while_it_changes(sign_up):
+    client = sign_up()
+    restaurant_of = {VEG_DISH: "R001", OTHER_RESTAURANT_DISH: "R007"}
+
+    def swap(number):
+        dish_id = VEG_DISH if number % 2 else OTHER_RESTAURANT_DISH
+        return add(client, dish_id, replace_cart=True)
+
+    def read(_):
+        return client.get("/api/cart")
+
+    with ThreadPoolExecutor(6) as pool:
+        swaps = pool.map(swap, range(10))
+        reads = list(pool.map(read, range(20)))
+        assert all(response.status_code == 200 for response in swaps)
+    for response in reads:
+        assert response.status_code == 200
+        cart = response.json()
+        assert {restaurant_of[line["dish_id"]] for line in cart["items"]} <= {cart["restaurant_id"]}
+
+
+def test_a_burst_of_requests_does_not_stall(sign_up):
+    client = sign_up()
+    with ThreadPoolExecutor(70) as pool:
+        responses = list(pool.map(lambda _: client.get("/api/restaurants/R001/menu"), range(70)))
+    assert {response.status_code for response in responses} == {200}
+
+
+@pytest.mark.parametrize("allergen", ["shell fish", "prawns", "shelfish"])
+def test_loose_allergen_wording_still_protects(sign_up, allergen):
+    client = sign_up(city="Chennai", allergens=[allergen])
+    assert error_code(add(client, "D0581")) == "ALLERGEN_CONFLICT"
+
+
+def test_allergen_named_later_blocks_the_preview(sign_up):
+    client = sign_up()
+    add(client, PEANUT_DISH)
+    cart = add(client, VEG_DISH, exclude_allergens=["peanut"]).json()
+    assert cart["problems"] == ["Lemon Rice (Regular) contains peanut."]
+    assert error_code(client.post("/api/orders/preview", json={})) == "ALLERGEN_CONFLICT"
+
+
+def test_one_restaurant_per_cart(sign_up):
+    client = sign_up()
+    add(client, VEG_DISH)
+    assert error_code(add(client, OTHER_RESTAURANT_DISH)) == "DIFFERENT_RESTAURANT"
+    cart = add(client, OTHER_RESTAURANT_DISH, replace_cart=True).json()
+    assert [line["dish_id"] for line in cart["items"]] == [OTHER_RESTAURANT_DISH]
+
+
+def test_refused_replacement_keeps_the_old_cart(sign_up):
+    client = sign_up(allergens=["dairy"])
+    add(client, VEG_DISH)
+    response = add(client, OTHER_RESTAURANT_DISH, replace_cart=True)
+    assert error_code(response) == "ALLERGEN_CONFLICT"
+    assert client.get("/api/cart").json()["items"][0]["dish_id"] == VEG_DISH
+
+
+@pytest.mark.parametrize("quantity", [0, -1, 51, 1.5, "many"])
+def test_bad_quantities(sign_up, quantity):
+    assert add(sign_up(), VEG_DISH, quantity).status_code == 422
+
+
+def test_repeated_adds_cannot_pass_the_quantity_limit(sign_up):
+    client = sign_up()
+    add(client, VEG_DISH, 50)
+    assert error_code(add(client, VEG_DISH, 1)) == "QUANTITY_LIMIT"
+
+
+def test_unknown_dishes(sign_up):
+    client = sign_up()
+    assert error_code(add(client, "D9999")) == "DISH_NOT_FOUND"
+    missing = client.put(f"/api/cart/items/{VEG_DISH}", json={"quantity": 1})
+    assert error_code(missing) == "NOT_IN_CART"
+
+
+def test_carts_are_private(sign_up):
+    owner, stranger = sign_up(), sign_up()
+    add(owner, VEG_DISH)
+    assert stranger.get("/api/cart").json()["items"] == []
+
+
+def test_web_and_mcp_token_share_one_cart(sign_up, new_client):
+    web = sign_up()
+    assistant = new_client()
+    token = web.post("/api/tokens", json={}).json()["token"]
+    assistant.headers["authorization"] = f"Bearer {token}"
+    add(assistant, VEG_DISH)
+    assert web.get("/api/cart").json()["total"] == 343

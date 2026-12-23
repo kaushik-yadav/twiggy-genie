@@ -1,11 +1,25 @@
-from datetime import timedelta
+import json
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import select, update
 
-from backend.models import AccessToken, User, utc_now
-from backend.services.accounts import hash_token
+from backend.database import SessionLocal, sqlalchemy_url
+from backend.errors import TwiggyError
+from backend.models import AccessToken, RateLimit, User, utc_now
+from backend.seed import DEMO_PASSWORD, DEMO_USERS
+from backend.services.accounts import (
+    DEMO_EMAILS,
+    build_address,
+    find_user_by_token,
+    hash_token,
+    update_profile,
+)
+from backend.services.rate_limit import current_window, enforce_rate_limit
 from tests.conftest import PASSWORD
 
 
@@ -47,6 +61,7 @@ def test_session_cookie_is_protected(new_client):
     cookie = response.headers["set-cookie"].lower()
     assert "httponly" in cookie
     assert "samesite=lax" in cookie
+    assert "secure" in cookie
 
 
 def test_wrong_password_and_unknown_email_look_the_same(new_client):
@@ -99,6 +114,20 @@ def test_profile_update_changes_only_sent_fields(sign_up):
     assert (profile["diet"], profile["allergens"], profile["budget"]) == ("veg", ["soy"], None)
     assert profile["address"]["city"] == "Pune"
     assert client.patch("/api/me", json={"diet": None}).status_code == 422
+    assert client.patch("/api/me", json={"allergies": ["peanut"]}).status_code == 422
+
+
+def test_overlapping_address_changes_do_not_mix(sign_up):
+    client = sign_up(city="Pune")
+    user_id = client.get("/api/me").json()["id"]
+    with SessionLocal() as slow_request:
+        user = slow_request.get(User, user_id)
+        assert user.address.city == "Pune"
+        slow_request.commit()
+        client.patch("/api/me", json={"address": {"line": "1 New Road", "city": "Delhi"}})
+        update_profile(slow_request, user, {}, build_address("2 MG Road", "Pune", None, None))
+    address = client.get("/api/me").json()["address"]
+    assert (address["line"], address["city"]) == ("2 MG Road", "Pune")
 
 
 def test_tokens_are_hashed_and_only_shown_once(sign_up, db):
@@ -116,6 +145,17 @@ def test_mcp_token_cannot_manage_the_account(sign_up, new_client):
     assert client.get("/api/me").status_code == 401
     assert client.patch("/api/me", json={"allergens": []}).status_code == 401
     assert client.post("/api/tokens", json={}).status_code == 401
+    del client.headers["authorization"]
+    client.cookies.set("twiggy_session", token)
+    assert client.get("/api/me").status_code == 401
+
+
+def test_a_session_is_not_a_bearer_token_and_a_bad_one_never_falls_back(sign_up):
+    client = sign_up()
+    assert client.get("/api/cart").status_code == 200
+    for bearer in ("wrong", client.cookies["twiggy_session"]):
+        response = client.get("/api/cart", headers={"authorization": f"Bearer {bearer}"})
+        assert response.status_code == 401
 
 
 def test_user_cannot_revoke_another_users_token(sign_up):
@@ -142,6 +182,216 @@ def test_password_is_stored_hashed(sign_up, db):
 
 
 def test_repeated_login_attempts_are_limited(new_client):
-    login = {"email": f"{uuid4()}@example.com", "password": "guess"}
-    statuses = [new_client().post("/api/auth/login", json=login).status_code for _ in range(11)]
+    email = f"{uuid4()}@example.com"
+    client = new_client()
+    statuses = []
+    for number in range(11):
+        written_email = email.upper() if number % 2 else email
+        login = {"email": written_email, "password": "guess"}
+        statuses.append(client.post("/api/auth/login", json=login).status_code)
     assert statuses == [401] * 10 + [429]
+
+
+def test_failed_logins_from_many_addresses_are_limited(new_client, monkeypatch):
+    monkeypatch.setattr("backend.services.accounts.FAILED_LOGINS_PER_HOUR", 2)
+    body = signup_body()
+    new_client().post("/api/auth/signup", json=body)
+    login = {"email": body["email"], "password": PASSWORD}
+    good_logins = [new_client().post("/api/auth/login", json=login) for _ in range(3)]
+    assert [response.status_code for response in good_logins] == [200] * 3
+    for expected in (401, 401, 429):
+        guess = new_client().post("/api/auth/login", json=login | {"password": "guess"})
+        assert guess.status_code == expected
+
+
+def test_rate_limit_window_has_the_requested_length():
+    # The current window of a billion seconds runs from 2001 to 2033.
+    assert current_window(10**9) == datetime(2001, 9, 9, 1, 46, 40, tzinfo=UTC)
+
+
+def test_old_rate_limit_rows_are_removed(db):
+    old_key, new_key = f"old-{uuid4()}", f"new-{uuid4()}"
+    db.add(RateLimit(key=old_key, window_start=utc_now() - timedelta(days=2), count=1))
+    db.commit()
+    enforce_rate_limit(db, new_key, limit=1, window_seconds=900)
+    assert list(db.scalars(select(RateLimit.key).where(RateLimit.key.in_([old_key, new_key])))) == [
+        new_key
+    ]
+
+
+def test_a_stranger_cannot_lock_out_the_real_user(new_client):
+    victim, attacker = new_client(), new_client()
+    body = signup_body()
+    victim.post("/api/auth/signup", json=body)
+    login = {"email": body["email"], "password": PASSWORD}
+    for _ in range(11):
+        attacker.post("/api/auth/login", json=login | {"password": "guess"})
+    assert attacker.post("/api/auth/login", json=login).status_code == 429
+    assert victim.post("/api/auth/login", json=login).status_code == 200
+
+
+def test_logins_from_one_address_are_limited(new_client, monkeypatch):
+    monkeypatch.setattr("backend.services.accounts.check_login", refuse_login)
+    client = new_client()
+
+    def try_login(number):
+        login = {"email": f"{number}-{uuid4()}@example.com", "password": "guess"}
+        return client.post("/api/auth/login", json=login).status_code
+
+    with ThreadPoolExecutor(8) as pool:
+        statuses = list(pool.map(try_login, range(51)))
+    assert sorted(statuses) == [401] * 50 + [429]
+
+
+def refuse_login(*_):
+    raise TwiggyError("LOGIN_FAILED", "No", 401)
+
+
+def test_signups_from_one_address_are_limited(new_client):
+    client = new_client()
+    bad_address = {"line": "x", "city": "Pune", "lat": 0, "lng": 0}
+    body = signup_body(address=bad_address)
+    statuses = [client.post("/api/auth/signup", json=body).status_code for _ in range(21)]
+    assert statuses == [400] * 20 + [429]
+
+
+def test_common_passwords_are_refused(new_client):
+    response = new_client().post("/api/auth/signup", json=signup_body(password="Password123"))
+    assert response.json()["error"]["code"] == "WEAK_PASSWORD"
+
+
+@pytest.mark.parametrize("path", ["/api/cart/", "/api/orderz"])
+def test_unknown_routes_use_the_same_error_format(new_client, path):
+    response = new_client().get(path)
+    assert (response.status_code, response.json()["error"]["code"]) == (404, "NOT_FOUND")
+
+
+def test_unexpected_errors_hide_their_details(monkeypatch):
+    from backend.main import app
+
+    def crash(*_):
+        raise RuntimeError("secret detail")
+
+    monkeypatch.setattr("backend.services.accounts.enforce_rate_limit", crash)
+    client = TestClient(app, base_url="https://testserver", raise_server_exceptions=False)
+    response = client.post("/api/auth/login", json={"email": "a@example.com", "password": "x"})
+    assert (response.status_code, response.json()["error"]["code"]) == (500, "SERVER_ERROR")
+    assert "secret detail" not in response.text
+
+
+def test_vegan_is_not_a_profile_diet(new_client):
+    assert new_client().post("/api/auth/signup", json=signup_body(diet="vegan")).status_code == 422
+
+
+def test_token_limit_holds_for_simultaneous_requests(sign_up):
+    client = sign_up()
+    with ThreadPoolExecutor(8) as pool:
+        responses = list(pool.map(lambda _: client.post("/api/tokens", json={}), range(16)))
+    assert sorted(response.status_code for response in responses) == [201] * 10 + [409] * 6
+
+
+def test_expired_tokens_are_removed_when_a_new_one_is_made(sign_up, db):
+    client = sign_up()
+    old_id = client.post("/api/tokens", json={}).json()["id"]
+    past = utc_now() - timedelta(seconds=1)
+    db.execute(update(AccessToken).where(AccessToken.id == old_id).values(expires_at=past))
+    db.commit()
+    new_id = client.post("/api/tokens", json={}).json()["id"]
+    assert [token["id"] for token in client.get("/api/tokens").json()] == [new_id]
+
+
+def test_token_lookup_gives_its_connection_back(sign_up, db):
+    token = sign_up().cookies["twiggy_session"]
+    assert find_user_by_token(db, token, ("session",)).address.city == "Bengaluru"
+    assert not db.in_transaction()
+
+
+def test_demo_logins_from_the_readme_work(new_client):
+    login = {"email": DEMO_USERS[0][0], "password": DEMO_PASSWORD}
+    assert new_client().post("/api/auth/login", json=login).status_code == 200
+
+
+def test_demo_accounts_cannot_be_changed(new_client):
+    assert {user[0] for user in DEMO_USERS} == DEMO_EMAILS
+    client = new_client()
+    client.post("/api/auth/login", json={"email": DEMO_USERS[0][0], "password": DEMO_PASSWORD})
+    response = client.patch("/api/me", json={"allergens": []})
+    assert (response.status_code, response.json()["error"]["code"]) == (403, "DEMO_ACCOUNT")
+    assert client.get("/api/me").json()["allergens"] == ["peanut"]
+
+
+def test_demo_tokens_cannot_be_used_up_or_revoked(new_client, monkeypatch):
+    monkeypatch.setattr("backend.services.accounts.MAX_MCP_TOKENS", 2)
+    client = new_client()
+    client.post("/api/auth/login", json={"email": DEMO_USERS[1][0], "password": DEMO_PASSWORD})
+    created = [client.post("/api/tokens", json={}) for _ in range(3)]
+    assert [response.status_code for response in created] == [201] * 3
+    kept_ids = {token["id"] for token in client.get("/api/tokens").json()}
+    newest_id = created[-1].json()["id"]
+    assert newest_id in kept_ids
+    assert created[0].json()["id"] not in kept_ids
+    assert client.delete(f"/api/tokens/{newest_id}").status_code == 403
+
+
+def test_api_docs_show_both_logins_and_the_error_format(new_client):
+    client = new_client()
+    assert client.get("/", follow_redirects=False).headers["location"] == "/docs"
+    docs = client.get("/openapi.json").json()
+    schemes = {scheme["type"] for scheme in docs["components"]["securitySchemes"].values()}
+    assert schemes == {"apiKey", "http"}
+    assert "ErrorOutput" in str(docs["paths"]["/api/cart/items"]["post"]["responses"]["409"])
+
+
+def test_a_missing_database_url_is_explained():
+    with pytest.raises(RuntimeError, match="DATABASE_URL is not set"):
+        sqlalchemy_url("")
+
+
+def test_ip_header_is_ignored_when_not_on_vercel(monkeypatch):
+    from starlette.requests import Request
+
+    from backend.api import dependencies
+
+    scope = {"type": "http", "client": ("10.0.0.1", 1), "headers": [(b"x-real-ip", b"fake")]}
+    monkeypatch.setattr(dependencies, "get_settings", lambda: SimpleNamespace(is_deployed=False))
+    assert dependencies.client_ip(Request(scope)) == "10.0.0.1"
+
+
+@pytest.mark.parametrize("value", ["NaN", "Infinity", "-Infinity"])
+def test_impossible_coordinates_are_rejected(new_client, value):
+    address = f'{{"line": "x", "city": "Pune", "lat": {value}, "lng": 73.8}}'
+    json_text = json.dumps(signup_body()).rsplit(', "address"', 1)[0] + f', "address": {address}}}'
+    headers = {"content-type": "application/json"}
+    response = new_client().post("/api/auth/signup", content=json_text, headers=headers)
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize("half_a_pin", [{"lat": 12.97}, {"lng": 77.59}])
+def test_half_a_map_location_is_rejected(sign_up, half_a_pin):
+    address = {"line": "2 New Street", "city": "Bengaluru", **half_a_pin}
+    assert sign_up().patch("/api/me", json={"address": address}).status_code == 422
+
+
+def test_validation_errors_never_repeat_the_password(new_client):
+    response = new_client().post("/api/auth/signup", json=signup_body(password="hunter2"))
+    assert response.status_code == 422
+    assert "hunter2" not in response.text
+
+
+def test_nul_characters_never_crash_the_server(sign_up, new_client):
+    assert new_client().post("/api/auth/signup", json=signup_body(name="a\x00")).status_code == 422
+    broken_unicode = json.dumps(signup_body(name="a\ud800"))
+    headers = {"content-type": "application/json"}
+    response = new_client().post("/api/auth/signup", content=broken_unicode, headers=headers)
+    assert response.status_code == 422
+    client = sign_up()
+    responses = [
+        client.get("/api/restaurants", params={"cuisine": "\x00"}),
+        client.get("/api/restaurants/%00/menu"),
+        client.get("/api/orders/%00"),
+        client.put("/api/cart/items/%00", json={"quantity": 1}),
+        client.post("/api/cart/items", json={"dish_id": "\x00"}),
+        client.post("/api/orders", json={"confirmation_id": "\x00"}),
+        client.delete("/api/tokens/%00"),
+    ]
+    assert [response.status_code for response in responses] == [422] * 7

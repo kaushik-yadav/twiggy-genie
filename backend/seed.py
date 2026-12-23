@@ -1,11 +1,18 @@
 import json
 from pathlib import Path
 
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
 from backend.database import SessionLocal, engine
-from backend.models import Base, Dish, Restaurant
+from backend.models import Base, Dish, Restaurant, User
+from backend.services.accounts import build_address, create_user
 
+DEMO_PASSWORD = "twiggy-demo-2026"
+DEMO_USERS = [
+    ("demo.veg@example.com", "veg", ["peanut"], 500, "Bengaluru"),
+    ("demo.nonveg@example.com", "nonveg", [], 800, "Mumbai"),
+]
 DATA_FOLDER = Path(__file__).parent / "data"
 
 
@@ -21,6 +28,16 @@ def upsert(db, model, rows: list[dict]) -> None:
     db.execute(statement.on_conflict_do_update(index_elements=["id"], set_=updates))
 
 
+def add_demo_users(db) -> None:
+    """Create the logins listed in the README, unless they already exist."""
+    for email, diet, allergens, budget, city in DEMO_USERS:
+        if db.scalar(select(User.id).where(User.email == email)):
+            continue
+        profile = {"diet": diet, "allergens": allergens, "budget": budget}
+        address = build_address("1 Demo Street", city, None, None)
+        create_user(db, email, DEMO_PASSWORD, "Demo User", profile, address)
+
+
 def seed() -> None:
     """Create missing tables and load the dataset. Safe to run again."""
     Base.metadata.create_all(engine)
@@ -30,6 +47,7 @@ def seed() -> None:
         upsert(db, Restaurant, restaurants)
         upsert(db, Dish, dishes)
         db.commit()
+        add_demo_users(db)
     print(f"Seeded {len(restaurants)} restaurants and {len(dishes)} dishes")
 
 

@@ -1,17 +1,22 @@
-import re
+from collections import Counter
 from dataclasses import dataclass, field
-from difflib import SequenceMatcher
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session, contains_eager
 
 from backend.errors import TwiggyError
 from backend.geo import distance_km, travel_minutes
-from backend.models import Address, Dish, Restaurant, User
-from backend.services.policy import Block, find_blocks
-
-FILLER_WORDS = {"food", "dish", "meal", "some", "a", "an", "the", "for", "me", "with", "and"}
-SIMILAR_NAME_SCORE = 0.6
+from backend.models import Address, Cart, Dish, Restaurant, User
+from backend.services.policy import Block, FoodLimits, combine_limits, find_food_blocks
+from backend.services.search_words import (
+    DESCRIPTIVE_WORDS,
+    QueryMeaning,
+    find_similar_names,
+    menu_vocabulary,
+    names_restaurant,
+    read_query,
+)
+from backend.services.words import split_words
 
 
 @dataclass
@@ -24,6 +29,7 @@ class SearchFilters:
     max_eta_minutes: int | None = None
     min_spice: int | None = None
     max_spice: int | None = None
+    diet: str | None = None
     exclude_allergens: list[str] = field(default_factory=list)
     include_closed: bool = False
     sort_by: str = "rating"
@@ -58,91 +64,113 @@ class RestaurantResult:
 class SearchResult:
     restaurants: list[RestaurantResult]
     total_restaurants: int
-    # Counts of matching dishes this user cannot order, grouped by reason.
-    blocked_matches: dict[str, int]
+    limits: FoodLimits
+    # How many dishes matched the query but were left out, for each reason.
+    left_out: dict[str, int]
     closed_restaurants: list[str]
+    ignored_words: list[str]
     similar_restaurant_names: list[str]
-
-
-def split_words(text: str) -> list[str]:
-    """Lower-case words without plural endings or filler words."""
-    words = re.findall(r"[a-z0-9]+", text.lower())
-    singular = [word[:-1] if len(word) > 3 and word.endswith("s") else word for word in words]
-    return [word for word in singular if word not in FILLER_WORDS]
-
-
-def has_all_words(text: str, wanted: list[str]) -> bool:
-    available = split_words(text)
-    return all(word in available for word in wanted)
-
-
-def match_query(dishes: list[Dish], query: str) -> list[Dish]:
-    """Match dish names first, then cuisine, then restaurant name.
-
-    The order matters: 'Biryani Hub 96' is a seafood restaurant, so its name proves nothing.
-    """
-    wanted = split_words(query)
-    if not wanted:
-        return dishes
-    text_sources = (
-        lambda dish: dish.name,
-        lambda dish: dish.restaurant.cuisine,
-        lambda dish: dish.restaurant.name,
-    )
-    for get_text in text_sources:
-        matches = [dish for dish in dishes if has_all_words(get_text(dish), wanted)]
-        if matches:
-            return matches
-    return []
-
-
-def find_similar_names(restaurant_names: list[str], query: str) -> list[str]:
-    """Suggest restaurants whose name looks like the query or shares its number."""
-    query_numbers = re.findall(r"\d+", query)
-    scored = []
-    for name in restaurant_names:
-        score = SequenceMatcher(None, name.lower(), query.lower()).ratio()
-        shares_number = name.split()[-1] in query_numbers
-        if shares_number:
-            score += 1
-        if score >= SIMILAR_NAME_SCORE:
-            scored.append((score, name))
-    scored.sort(reverse=True)
-    return [name for _, name in scored[:3]]
+    cuisines_in_city: list[str]
 
 
 def distance_to_user(restaurant: Restaurant, address: Address) -> float:
     return distance_km(restaurant.lat, restaurant.lng, address.lat, address.lng)
 
 
-def view_dish(dish: Dish, user: User, allergens: list[str]) -> DishView:
+def find_restaurant_blocks(dish: Dish, user: User) -> list[Block]:
+    """Reasons the restaurant cannot take this order, whatever the dish is."""
+    restaurant = dish.restaurant
+    blocks = []
+    if restaurant.city != user.address.city:
+        message = f"{restaurant.name} is in {restaurant.city} and cannot deliver to your address."
+        blocks.append(Block(dish.id, "OUT_OF_DELIVERY_AREA", message))
+    if not restaurant.is_open:
+        message = f"{restaurant.name} is closed and not taking orders."
+        blocks.append(Block(dish.id, "RESTAURANT_CLOSED", message))
+    return blocks
+
+
+def find_all_blocks(dish: Dish, user: User, limits: FoodLimits) -> list[Block]:
+    """The single safety check used by search, menus, the cart, previews and orders."""
+    return find_restaurant_blocks(dish, user) + find_food_blocks(dish, limits)
+
+
+def view_dish(dish: Dish, user: User, limits: FoodLimits) -> DishView:
     kilometres = distance_to_user(dish.restaurant, user.address)
     eta = dish.prep_minutes + travel_minutes(kilometres)
-    return DishView(dish, eta, find_blocks(dish, user.diet, allergens))
+    return DishView(dish, eta, find_all_blocks(dish, user, limits))
 
 
-def load_city_dishes(db: Session, city: str, filters: SearchFilters) -> list[Dish]:
-    """Apply the filters that the database can check."""
+def load_city_dishes(db: Session, city: str) -> list[Dish]:
     statement = (
         select(Dish)
         .join(Dish.restaurant)
         .options(contains_eager(Dish.restaurant))
         .where(Restaurant.city == city)
+        .order_by(Dish.id)
     )
-    if filters.cuisine:
-        cuisine = filters.cuisine.strip().lower()
-        statement = statement.where(func.lower(Restaurant.cuisine) == cuisine)
-    if filters.min_rating is not None:
-        statement = statement.where(Restaurant.rating >= filters.min_rating)
-    if filters.veg_only:
-        statement = statement.where(Dish.veg_type == "veg")
-    if filters.max_price is not None:
-        statement = statement.where(Dish.price <= filters.max_price)
-    if filters.min_spice is not None:
-        statement = statement.where(Dish.spice_level >= filters.min_spice)
-    if filters.max_spice is not None:
-        statement = statement.where(Dish.spice_level <= filters.max_spice)
-    return list(db.scalars(statement.order_by(Dish.id)))
+    return list(db.scalars(statement))
+
+
+def has_all_words(text: str, wanted: list[str]) -> bool:
+    """True when every wanted word appears. Wanting nothing matches nothing."""
+    available = split_words(text)
+    return bool(wanted) and all(word in available for word in wanted)
+
+
+def is_cuisine(restaurant: Restaurant, cuisine: str) -> bool:
+    if restaurant.cuisine.lower() == cuisine.strip().lower():
+        return True
+    wanted = [word for word in split_words(cuisine) if word not in DESCRIPTIVE_WORDS]
+    return has_all_words(restaurant.cuisine, wanted)
+
+
+def match_query(dishes: list[Dish], query: str, meaning: QueryMeaning) -> list[Dish]:
+    """Return the dishes a query names.
+
+    A restaurant only matches by its full name: 'Biryani Hub 96' sells seafood, not biryani.
+    """
+    from_restaurant = [dish for dish in dishes if names_restaurant(query, dish.restaurant)]
+    if from_restaurant:
+        name_words = split_words(from_restaurant[0].restaurant.name)
+        dish_words = [word for word in meaning.menu_words if word not in name_words]
+        narrowed = [dish for dish in from_restaurant if has_all_words(dish.name, dish_words)]
+        return narrowed or from_restaurant
+    if meaning.menu_words:
+        by_name = [dish for dish in dishes if has_all_words(dish.name, meaning.menu_words)]
+        by_cuisine = [
+            dish for dish in dishes if has_all_words(dish.restaurant.cuisine, meaning.menu_words)
+        ]
+        return by_name or by_cuisine
+    if meaning.is_empty or meaning.names_something_unknown:
+        return []
+    return dishes
+
+
+def reasons_to_leave_out(view: DishView, filters: SearchFilters) -> list[str]:
+    """Check one dish against every filter and safety rule."""
+    dish = view.dish
+    restaurant = dish.restaurant
+    reasons = []
+    for block in view.blocks:
+        is_wanted_anyway = block.code == "RESTAURANT_CLOSED" and filters.include_closed
+        if not is_wanted_anyway:
+            reasons.append(block.code.lower())
+    if filters.cuisine and not is_cuisine(restaurant, filters.cuisine):
+        reasons.append("other_cuisine")
+    if filters.veg_only and dish.veg_type != "veg":
+        reasons.append("not_veg")
+    if filters.max_price is not None and dish.price > filters.max_price:
+        reasons.append("over_max_price")
+    if filters.min_rating is not None and restaurant.rating < filters.min_rating:
+        reasons.append("below_min_rating")
+    if filters.max_eta_minutes is not None and view.eta_minutes > filters.max_eta_minutes:
+        reasons.append("over_max_eta")
+    if filters.min_spice is not None and dish.spice_level < filters.min_spice:
+        reasons.append("below_min_spice")
+    if filters.max_spice is not None and dish.spice_level > filters.max_spice:
+        reasons.append("above_max_spice")
+    return reasons
 
 
 def group_by_restaurant(views: list[DishView], address: Address) -> list[RestaurantResult]:
@@ -156,66 +184,73 @@ def group_by_restaurant(views: list[DishView], address: Address) -> list[Restaur
     return list(groups.values())
 
 
-def sort_restaurants(results: list[RestaurantResult], sort_by: str) -> None:
-    sort_keys = {
+def sort_results(results: list[RestaurantResult], sort_by: str) -> None:
+    """Sort restaurants, and the dishes inside each one, by the same key."""
+    restaurant_keys = {
         "rating": lambda result: (-result.restaurant.rating, result.fastest_eta),
         "eta": lambda result: (result.fastest_eta, -result.restaurant.rating),
         "price": lambda result: (result.lowest_price, -result.restaurant.rating),
     }
-    results.sort(key=sort_keys[sort_by])
+    dish_keys = {
+        "rating": lambda view: (-view.dish.rating, view.dish.price),
+        "eta": lambda view: (view.eta_minutes, -view.dish.rating),
+        "price": lambda view: (view.dish.price, -view.dish.rating),
+    }
+    results.sort(key=restaurant_keys[sort_by])
     for result in results:
-        result.matches.sort(key=lambda view: (-view.dish.rating, view.dish.price))
-
-
-def count_blocked(views: list[DishView]) -> dict[str, int]:
-    counts: dict[str, int] = {}
-    for view in views:
-        for code in {block.code for block in view.blocks}:
-            counts[code] = counts.get(code, 0) + 1
-    return counts
+        result.matches.sort(key=dish_keys[sort_by])
 
 
 def search_restaurants(db: Session, user: User, filters: SearchFilters) -> SearchResult:
     """Find restaurants in the user's city with dishes this user can safely order."""
-    dishes = load_city_dishes(db, user.address.city, filters)
-    if filters.query:
-        dishes = match_query(dishes, filters.query)
+    dishes = load_city_dishes(db, user.address.city)
+    matching_dishes, meaning = dishes, QueryMeaning()
+    if filters.query and filters.query.strip():
+        meaning = read_query(filters.query, menu_vocabulary(dishes))
+        matching_dishes = match_query(dishes, filters.query, meaning)
 
-    allergens = sorted({*user.allergens, *filters.exclude_allergens})
-    views = [view_dish(dish, user, allergens) for dish in dishes]
-    if filters.max_eta_minutes is not None:
-        views = [view for view in views if view.eta_minutes <= filters.max_eta_minutes]
+    diets = meaning.diets + ([filters.diet] if filters.diet else [])
+    allergens = meaning.avoid + filters.exclude_allergens
+    limits = combine_limits(user, db.get(Cart, user.id), diets, allergens)
+    allowed, left_out, closed_names = [], Counter(), set()
+    for dish in matching_dishes:
+        view = view_dish(dish, user, limits)
+        reasons = reasons_to_leave_out(view, filters)
+        left_out.update(set(reasons))
+        if not reasons:
+            allowed.append(view)
+        if not dish.restaurant.is_open:
+            closed_names.add(dish.restaurant.name)
 
-    closed_names = {view.dish.restaurant.name for view in views if not view.dish.restaurant.is_open}
-    if not filters.include_closed:
-        views = [view for view in views if view.dish.restaurant.is_open]
-
-    allowed_views = [view for view in views if not view.blocks]
-    results = group_by_restaurant(allowed_views, user.address)
-    sort_restaurants(results, filters.sort_by)
+    results = group_by_restaurant(allowed, user.address)
+    sort_results(results, filters.sort_by)
 
     similar_names = []
-    if filters.query and not dishes:
-        statement = select(Restaurant.name).where(Restaurant.city == user.address.city)
-        similar_names = find_similar_names(list(db.scalars(statement)), filters.query)
+    if filters.query and not matching_dishes:
+        restaurant_names = {dish.restaurant.name for dish in dishes}
+        similar_names = find_similar_names(sorted(restaurant_names), filters.query)
 
     return SearchResult(
         restaurants=results[: filters.limit],
         total_restaurants=len(results),
-        blocked_matches=count_blocked(views),
+        limits=limits,
+        left_out=dict(left_out),
         closed_restaurants=sorted(closed_names),
+        ignored_words=meaning.ignored,
         similar_restaurant_names=similar_names,
+        cuisines_in_city=sorted({dish.restaurant.cuisine for dish in dishes}),
     )
 
 
 def get_menu(
-    db: Session, user: User, restaurant_id: str, exclude_allergens: list[str]
-) -> tuple[Restaurant, list[DishView]]:
-    """Return the full menu, with dishes this user can order first."""
+    db: Session, user: User, restaurant_id: str, diet: str | None, exclude_allergens: list[str]
+) -> tuple[Restaurant, list[DishView], FoodLimits]:
+    """Return the full menu, dishes this user can order first, and the limits applied."""
     restaurant = db.get(Restaurant, restaurant_id.strip().upper())
     if restaurant is None:
         raise TwiggyError("RESTAURANT_NOT_FOUND", f"No restaurant has id {restaurant_id}.", 404)
-    allergens = sorted({*user.allergens, *exclude_allergens})
-    views = [view_dish(dish, user, allergens) for dish in restaurant.dishes]
+    diets = [diet] if diet else []
+    limits = combine_limits(user, db.get(Cart, user.id), diets, exclude_allergens)
+    views = [view_dish(dish, user, limits) for dish in restaurant.dishes]
     views.sort(key=lambda view: (len(view.blocks) > 0, view.dish.id))
-    return restaurant, views
+    return restaurant, views, limits

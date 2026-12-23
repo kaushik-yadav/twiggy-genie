@@ -8,12 +8,12 @@ from backend.schemas import (
     NewToken,
     ProfileOutput,
     ProfileUpdate,
+    RecordId,
     SignupInput,
     TokenInfo,
     TokenInput,
 )
 from backend.services import accounts
-from backend.services.rate_limit import enforce_rate_limit
 
 router = APIRouter(prefix="/api", tags=["accounts"])
 
@@ -32,7 +32,7 @@ def start_session(db: Database, response: Response, user: User) -> None:
 
 @router.post("/auth/signup", status_code=201)
 def signup(body: SignupInput, request: Request, response: Response, db: Database) -> ProfileOutput:
-    enforce_rate_limit(db, f"signup:{client_ip(request)}", limit=20, window_seconds=3600)
+    accounts.limit_signups(db, client_ip(request))
     address = accounts.build_address(**body.address.model_dump())
     profile = body.model_dump(include={"diet", "allergens", "budget"})
     user = accounts.create_user(db, body.email, body.password, body.name, profile, address)
@@ -42,9 +42,7 @@ def signup(body: SignupInput, request: Request, response: Response, db: Database
 
 @router.post("/auth/login")
 def login(body: LoginInput, request: Request, response: Response, db: Database) -> ProfileOutput:
-    enforce_rate_limit(db, f"login-ip:{client_ip(request)}", limit=50, window_seconds=900)
-    enforce_rate_limit(db, f"login:{body.email.lower()}", limit=10, window_seconds=900)
-    user = accounts.check_login(db, body.email, body.password)
+    user = accounts.log_in(db, client_ip(request), body.email.lower(), body.password)
     start_session(db, response, user)
     return user
 
@@ -65,13 +63,8 @@ def read_profile(user: AccountOwner) -> ProfileOutput:
 @router.patch("/me")
 def update_profile(body: ProfileUpdate, user: AccountOwner, db: Database) -> ProfileOutput:
     changes = body.model_dump(exclude_unset=True, exclude={"address"})
-    for field, value in changes.items():
-        setattr(user, field, value)
-    if body.address is not None:
-        new_address = accounts.build_address(**body.address.model_dump())
-        for field in ("line", "city", "lat", "lng"):
-            setattr(user.address, field, getattr(new_address, field))
-    db.commit()
+    new_address = accounts.build_address(**body.address.model_dump()) if body.address else None
+    accounts.update_profile(db, user, changes, new_address)
     return user
 
 
@@ -88,5 +81,5 @@ def create_token(body: TokenInput, user: AccountOwner, db: Database) -> NewToken
 
 
 @router.delete("/tokens/{token_id}", status_code=204)
-def revoke_token(token_id: str, user: AccountOwner, db: Database) -> None:
-    accounts.revoke_mcp_token(db, user.id, token_id)
+def revoke_token(token_id: RecordId, user: AccountOwner, db: Database) -> None:
+    accounts.revoke_mcp_token(db, user, token_id)

@@ -8,7 +8,9 @@ from backend.config import get_settings
 
 def sqlalchemy_url(url: str) -> str:
     """Make a Neon connection string use the psycopg 3 driver."""
-    scheme, rest = url.split("://", 1)
+    if "://" not in url:
+        raise RuntimeError("DATABASE_URL is not set. Copy .env.example to .env and fill it in.")
+    rest = url.split("://", 1)[1]
     return f"postgresql+psycopg://{rest}"
 
 

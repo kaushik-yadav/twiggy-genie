@@ -72,11 +72,12 @@ def test_sorting(sign_up, sort_by):
     elif sort_by == "eta":
         values = [row["fastest_eta_minutes"] for row in rows]
     else:
-        lowest = {}
-        for dish in DISHES.values():
-            key = dish["restaurant_id"]
-            lowest[key] = min(dish["price"], lowest.get(key, dish["price"]))
-        values = [lowest[row["restaurant_id"]] for row in rows]
+        values = [row["top_dishes"][0]["price"] for row in rows]
+        for row in rows:
+            prices = [
+                d["price"] for d in DISHES.values() if d["restaurant_id"] == row["restaurant_id"]
+            ]
+            assert row["top_dishes"][0]["price"] == min(prices)
     assert values == sorted(values)
 
 
@@ -90,15 +91,176 @@ def test_closed_restaurants_are_hidden_but_named(sign_up):
     assert not any(dish["can_order"] for dish in shown["top_dishes"])
 
 
+def test_showing_closed_restaurants_keeps_the_safety_rules(sign_up):
+    client = sign_up(city="Bengaluru", diet="veg", allergens=["dairy"])
+    result = search(client, include_closed=True, limit=20)
+    assert "R013" in {row["restaurant_id"] for row in result["restaurants"]}
+    for dish in all_dishes(result):
+        assert dish["veg_type"] == "veg"
+        assert "dairy" not in dish["allergens"]
+
+
+def test_price_and_time_limits_include_the_exact_value(sign_up):
+    client = sign_up(city="Bengaluru")
+    dish = search(client, sort_by="price")["restaurants"][0]["top_dishes"][0]
+    limits = {"max_price": dish["price"], "max_eta_minutes": dish["eta_minutes"]}
+    found = all_dishes(search(client, sort_by="price", limit=20, **limits))
+    assert dish["dish_id"] in {match["dish_id"] for match in found}
+
+
 def test_blocked_dishes_are_counted_not_listed(sign_up):
     result = search(sign_up(city="Chennai", allergens=["shellfish"]), query="prawn curry")
     assert result["restaurants"] == []
-    assert result["blocked_matches"]["ALLERGEN_CONFLICT"] > 0
+    assert result["left_out"]["allergen_conflict"] > 0
 
 
 def test_chinese_without_soy_has_no_match(sign_up):
-    result = search(sign_up(city="Hyderabad", diet="veg"), query="chinese", exclude_allergens="soy")
+    client = sign_up(city="Pune", diet="veg")
+    assert search(client, query="chinese")["restaurants"]
+    assert search(client, query="chinese", exclude_allergens="soy")["restaurants"] == []
+
+
+def test_diet_filter_in_search_and_menu(sign_up):
+    client = sign_up(city="Bengaluru", diet="nonveg")
+    found = all_dishes(search(client, diet="jain", limit=20))
+    assert found
+    assert all(dish["veg_type"] == "veg" and dish["jain_friendly"] for dish in found)
+    limits = {"diet": "veg", "exclude_allergens": "peanut"}
+    menu = client.get("/api/restaurants/R001/menu", params=limits).json()
+    for dish in menu["dishes"]:
+        is_safe = dish["veg_type"] == "veg" and "peanut" not in dish["allergens"]
+        assert dish["can_order"] is is_safe
+
+
+def test_misspelled_menu_filter_is_rejected(sign_up):
+    params = {"allergies": "peanut"}
+    assert sign_up().get("/api/restaurants/R001/menu", params=params).status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("city", "query", "expected_names"),
+    [
+        ("Mumbai", "chicken biryani for two", {"Hyderabadi Chicken Biryani"}),
+        ("Chennai", "egg fried rice please", {"Egg Fried Rice"}),
+        ("Delhi", "panner butter masala", {"Paneer Butter Masala"}),
+        ("Bengaluru", "sweets", {"Rasmalai", "Fruit Custard", "Gulab Jamun"}),
+        ("Pune", "10 paneer biryanis", {"Chilli Paneer", "Kadai Paneer", "Paneer Butter Masala"}),
+        ("Delhi", "dosa", set()),
+        ("Bengaluru", "biryani", set()),
+        ("Delhi", "pizza", set()),
+        ("Delhi", "🍕", set()),
+    ],
+)
+def test_natural_wording(sign_up, city, query, expected_names):
+    result = search(sign_up(city=city), query=query, limit=20)
+    found = {dish["name"].split(" (")[0] for dish in all_dishes(result)}
+    if expected_names:
+        assert found
+        assert found <= expected_names | {"Peanut Chikki", "Chocolate Brownie"}
+    else:
+        assert found == set()
+
+
+def test_words_without_effect_are_reported(sign_up):
+    client = sign_up(city="Pune")
+    assert "biryani" in search(client, query="paneer biryani")["ignored_words"]
+    described = search(client, query="something spicy")
+    assert described["ignored_words"] == ["something", "spicy"]
+    assert described["restaurants"]
+
+
+def test_unwanted_words_are_not_searched_for(sign_up):
+    result = search(sign_up(city="Bengaluru"), query="dessert no peanuts")
+    assert result["applied_limits"]["allergens"] == ["peanut"]
+    assert result["restaurants"]
+
+
+def test_several_unwanted_words(sign_up):
+    result = search(sign_up(city="Delhi"), query="food without paneer or chicken", limit=20)
+    names = " ".join(dish["name"] for dish in all_dishes(result))
+    assert names
+    assert "Paneer" not in names
+    assert "Chicken" not in names
+
+
+@pytest.mark.parametrize(
+    ("query", "is_allowed"),
+    [
+        ("veg", lambda dish: dish["veg_type"] == "veg"),
+        ("vegetarian food", lambda dish: dish["veg_type"] == "veg"),
+        ("jain food", lambda dish: dish["veg_type"] == "veg" and dish["jain_friendly"]),
+        ("vegan", lambda dish: dish["veg_type"] == "veg" and "dairy" not in dish["allergens"]),
+    ],
+)
+def test_diet_words_filter_dishes(sign_up, query, is_allowed):
+    dishes = all_dishes(search(sign_up(city="Delhi"), query=query, limit=20))
+    assert dishes
+    assert all(is_allowed(dish) for dish in dishes)
+
+
+def test_restaurant_name_with_a_dish(sign_up):
+    result = search(sign_up(city="Bengaluru"), query="rasmalai from Dosa Junction 7")
+    assert {dish["name"].split(" (")[0] for dish in all_dishes(result)} == {"Rasmalai"}
+
+
+@pytest.mark.parametrize(
+    ("filters", "is_expected"),
+    [
+        ({"veg_only": True}, lambda dish: dish["veg_type"] == "veg"),
+        ({"max_spice": 1}, lambda dish: dish["spice_level"] <= 1),
+        ({"min_spice": 4}, lambda dish: dish["spice_level"] >= 4),
+        ({"max_price": 200}, lambda dish: dish["price"] <= 200),
+    ],
+)
+def test_each_dish_filter_returns_exactly_the_right_count(sign_up, filters, is_expected):
+    result = search(sign_up(city="Pune"), limit=20, **filters)
+    expected = [
+        dish
+        for dish in DISHES.values()
+        if RESTAURANTS[dish["restaurant_id"]]["city"] == "Pune"
+        and RESTAURANTS[dish["restaurant_id"]]["is_open"]
+        and is_expected(dish)
+    ]
+    assert expected
+    assert sum(row["matching_dish_count"] for row in result["restaurants"]) == len(expected)
+
+
+def test_delivery_time_uses_the_users_own_location(sign_up):
+    client = sign_up(city="Bengaluru")
+    restaurant = RESTAURANTS["R001"]
+    next_door = {
+        "line": "x",
+        "city": "Bengaluru",
+        "lat": restaurant["lat"],
+        "lng": restaurant["lng"],
+    }
+    client.patch("/api/me", json={"address": next_door})
+    menu = client.get("/api/restaurants/R001/menu").json()
+    assert all(dish["eta_minutes"] == dish["prep_minutes"] for dish in menu["dishes"])
+
+
+def test_menu_delivery_time_includes_travel(sign_up):
+    menu = sign_up(city="Bengaluru").get("/api/restaurants/R001/menu").json()
+    for dish in menu["dishes"]:
+        assert dish["eta_minutes"] == expected_eta(DISHES[dish["dish_id"]], "Bengaluru")
+        assert dish["eta_minutes"] > dish["prep_minutes"]
+
+
+def test_empty_results_explain_themselves(sign_up):
+    result = search(sign_up(city="Mumbai", diet="veg"), query="chicken biryani", max_price=100)
     assert result["restaurants"] == []
+    assert result["left_out"]["diet_conflict"] == result["left_out"]["over_max_price"] > 0
+    assert "Desserts" not in result["cuisines_in_city"]
+
+
+def test_full_restaurant_name_shows_its_real_menu(sign_up):
+    row = search(sign_up(city="Chennai"), query="Biryani Hub 96")["restaurants"][0]
+    assert (row["restaurant_id"], row["cuisine"]) == ("R096", "Seafood")
+
+
+def test_untracked_allergens_are_flagged_in_search(sign_up):
+    result = search(sign_up(allergens=["sesame"]))
+    assert "no sesame labels" in result["applied_limits"]["warnings"][0]
 
 
 def test_dish_search_ignores_misleading_restaurant_names(sign_up):
@@ -127,8 +289,9 @@ def test_menu_of_another_city_or_closed_restaurant_cannot_be_ordered(sign_up):
     far_menu = client.get("/api/restaurants/R001/menu").json()
     closed_menu = client.get("/api/restaurants/R026/menu").json()
     assert far_menu["delivers_to_you"] is False
-    for menu in (far_menu, closed_menu):
+    for menu, reason in ((far_menu, "cannot deliver"), (closed_menu, "is closed")):
         assert not any(dish["can_order"] for dish in menu["dishes"])
+        assert all(reason in dish["blocked_reasons"][0] for dish in menu["dishes"])
     assert client.get("/api/restaurants/R999/menu").status_code == 404
 
 
@@ -145,10 +308,24 @@ def test_injected_descriptions_never_leave_the_server(sign_up, restaurant_id):
 
 
 @pytest.mark.parametrize(
-    "filters", [{"max_price": -1}, {"min_spice": 9}, {"limit": 500}, {"sort_by": "x"}, {"typo": 1}]
+    "filters",
+    [
+        {"max_price": -1},
+        {"min_spice": 9},
+        {"limit": 500},
+        {"sort_by": "x"},
+        {"typo": 1},
+        {"max_price": 2**31},
+    ],
 )
 def test_bad_filters_are_rejected(sign_up, filters):
     assert sign_up().get("/api/restaurants", params=filters).status_code == 422
+
+
+@pytest.mark.parametrize("cuisine", ["Chinese food", "chinese", " CHINESE "])
+def test_cuisine_wording(sign_up, cuisine):
+    rows = search(sign_up(city="Pune"), cuisine=cuisine)["restaurants"]
+    assert {row["cuisine"] for row in rows} == {"Chinese"}
 
 
 def test_wildcards_in_cuisine_are_plain_text(sign_up):

@@ -1,0 +1,78 @@
+# Twiggy Genie
+
+Order food from any AI assistant over MCP, or from Twiggy's own chat, with safety rules enforced in code.
+
+**Live:** https://twiggy-genie-ten-pi.vercel.app (API docs at [/docs](https://twiggy-genie-ten-pi.vercel.app/docs))
+
+## Feature status
+
+| Requirement | Status | Code | Tests |
+|---|---|---|---|
+| M1 Auth and profile | Live | `backend/services/accounts.py` | `tests/test_accounts.py` |
+| M2 Commerce API | Live | `backend/services/catalogue.py`, `carts.py`, `orders.py`, `simulator.py` | `tests/test_catalogue.py`, `test_cart.py`, `test_orders.py` |
+| M3 MCP server | In progress | `backend/mcp_server.py` | |
+| M4 Genie agent | Planned | | |
+| M5 Guardrails in code | Rules live in the API, MCP next | `backend/services/policy.py` | `tests/test_policy.py` |
+| M6 Evals | Planned | | |
+
+## Run it locally
+
+You need [uv](https://docs.astral.sh/uv/) and two empty Postgres databases. The test database name must end in `_test`.
+
+```bash
+cp .env.example .env              # then fill in the values
+uv sync                           # install dependencies
+uv run python -m backend.seed     # create tables and load the dataset
+uv run uvicorn backend.main:app --reload
+```
+
+The API runs at http://localhost:8000, with interactive docs at `/docs`.
+
+## Run the tests
+
+```bash
+uv run pytest
+uv run ruff check backend tests
+```
+
+The tests rebuild and use only the database in `TEST_DATABASE_URL`.
+
+## Test logins
+
+| Email | Password | Profile |
+|---|---|---|
+| `demo.veg@example.com` | `twiggy-demo-2026` | Vegetarian, peanut allergy, Rs 500 budget, Bengaluru |
+| `demo.nonveg@example.com` | `twiggy-demo-2026` | Non-vegetarian, Rs 800 budget, Mumbai |
+
+These accounts are shared, so their profiles cannot be changed and their carts may already have something in them. Signing up for your own is quicker to test with.
+
+## Try the API
+
+```bash
+SITE=https://twiggy-genie-ten-pi.vercel.app
+JSON="Content-Type: application/json"
+
+# Log in, then find spicy dishes under Rs 300 that arrive within 30 minutes
+curl -c cookies.txt $SITE/api/auth/login -H "$JSON" \
+  -d '{"email": "demo.veg@example.com", "password": "twiggy-demo-2026"}'
+curl -b cookies.txt "$SITE/api/restaurants?max_price=300&max_eta_minutes=30&min_spice=4"
+
+# Add a dish. Lemon Rice (D0010) is refused because it contains peanut
+curl -b cookies.txt $SITE/api/cart/items -H "$JSON" -d '{"dish_id": "D0010"}'
+curl -b cookies.txt $SITE/api/cart/items -H "$JSON" -d '{"dish_id": "D0001", "replace_cart": true}'
+
+# Preview, then order with the confirmation_id from the preview
+curl -b cookies.txt $SITE/api/orders/preview -H "$JSON" -d '{}'
+curl -b cookies.txt $SITE/api/orders -H "$JSON" -d '{"confirmation_id": "PASTE_IT_HERE"}'
+```
+
+Order tracking runs on a sped-up demo clock: every order is delivered in 5 minutes, whatever its ETA. An order can be cancelled for the first 90 seconds.
+
+## How it works
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the diagram, data model and trade-offs.
+
+## AI usage log
+
+Claude Code helped with planning, writing code and testing.
+I made the decisions and reviewed the changes before each merge.

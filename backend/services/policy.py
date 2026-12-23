@@ -1,8 +1,14 @@
 import re
 from dataclasses import dataclass
 
-from backend.models import Dish
+from backend.errors import TwiggyError
+from backend.models import Cart, Dish, User
+from backend.services.allergens import normalise_allergens, untracked_allergens
+from backend.services.words import split_words
 
+PROFILE_DIETS = ("veg", "jain", "eggetarian", "nonveg")
+
+# Vegan can be asked for in chat, but the profile only has the four diets above.
 DIET_ALIASES = {
     "veg": "veg",
     "vegetarian": "veg",
@@ -11,78 +17,60 @@ DIET_ALIASES = {
     "eggitarian": "eggetarian",
     "nonveg": "nonveg",
     "nonvegetarian": "nonveg",
+    "vegan": "vegan",
 }
 
-TRACKED_ALLERGENS = {"peanut", "tree_nut", "dairy", "gluten", "soy", "egg", "shellfish"}
 
-# Everyday words mapped to the allergen names used in the dataset.
-ALLERGEN_ALIASES = {
-    "nut": ["peanut", "tree_nut"],
-    "groundnut": ["peanut"],
-    "moongphali": ["peanut"],
-    "cashew": ["tree_nut"],
-    "almond": ["tree_nut"],
-    "walnut": ["tree_nut"],
-    "pistachio": ["tree_nut"],
-    "milk": ["dairy"],
-    "lactose": ["dairy"],
-    "cheese": ["dairy"],
-    "paneer": ["dairy"],
-    "butter": ["dairy"],
-    "ghee": ["dairy"],
-    "wheat": ["gluten"],
-    "maida": ["gluten"],
-    "soya": ["soy"],
-    "soybean": ["soy"],
-    "tofu": ["soy"],
-    "prawn": ["shellfish"],
-    "shrimp": ["shellfish"],
-    "crab": ["shellfish"],
-    "lobster": ["shellfish"],
-    "seafood": ["shellfish", "fish"],
-}
+@dataclass(frozen=True)
+class FoodLimits:
+    """Everything a dish must respect. A dish has to fit every diet in the list."""
+
+    diets: tuple[str, ...]
+    allergens: tuple[str, ...]
 
 
 @dataclass(frozen=True)
 class Block:
     """One reason a dish must not be ordered by this user."""
 
+    dish_id: str
     code: str
     message: str
 
 
-def normalise_diet(text: str) -> str | None:
+def normalise_diet(text: str) -> str:
     letters_only = re.sub(r"[^a-z]", "", text.lower())
-    return DIET_ALIASES.get(letters_only)
+    if letters_only not in DIET_ALIASES:
+        known_diets = ", ".join([*PROFILE_DIETS, "vegan"])
+        raise TwiggyError("UNKNOWN_DIET", f"Diet must be one of: {known_diets}.")
+    return DIET_ALIASES[letters_only]
 
 
-def find_known_allergens(name: str) -> list[str]:
-    """Look a single name up in the tracked allergens and the everyday words."""
-    singular = name.removesuffix("s")
-    if singular in TRACKED_ALLERGENS:
-        return [singular]
-    return ALLERGEN_ALIASES.get(singular, [])
+def combine_limits(
+    user: User, cart: Cart | None, diets: list[str] = (), allergens: list[str] = ()
+) -> FoodLimits:
+    """Join the profile with limits named in chat. Limits are only ever added."""
+    all_diets = {user.diet, *(normalise_diet(diet) for diet in diets)}
+    all_allergens = {*normalise_allergens(user.allergens), *normalise_allergens(allergens)}
+    if cart is not None:
+        all_diets.update(cart.extra_diets)
+        all_allergens.update(cart.extra_allergens)
+    if len(all_diets) > 1:
+        all_diets.discard("nonveg")
+    return FoodLimits(tuple(sorted(all_diets)), tuple(sorted(all_allergens)))
 
 
-def normalise_allergens(names: list[str]) -> list[str]:
-    """Turn user wording such as 'Peanuts' or 'dairy products' into allergen names."""
-    result = set()
-    for name in names:
-        cleaned = re.sub(r"[^a-z]+", "_", name.lower()).strip("_")
-        known = find_known_allergens(cleaned)
-        if not known:
-            for word in cleaned.split("_"):
-                known = known + find_known_allergens(word)
-        if known:
-            result.update(known)
-        elif cleaned:
-            result.add(cleaned)
-    return sorted(result)
-
-
-def untracked_allergens(allergens: list[str]) -> list[str]:
-    """Allergens the dataset has no labels for, so safety cannot be promised."""
-    return [name for name in allergens if name not in TRACKED_ALLERGENS]
+def find_label_gaps(limits: FoodLimits) -> list[str]:
+    """Warn about limits the dataset has no labels for, so safety cannot be promised."""
+    warnings = []
+    for allergen in untracked_allergens(limits.allergens):
+        name = allergen.replace("_", " ")
+        warnings.append(f"Twiggy has no {name} labels. Please check with the restaurant.")
+    if "vegan" in limits.diets:
+        warnings.append(
+            "Twiggy has no vegan labels. Showing vegetarian dishes without dairy; please check."
+        )
+    return warnings
 
 
 def breaks_diet(dish: Dish, diet: str) -> bool:
@@ -92,25 +80,32 @@ def breaks_diet(dish: Dish, diet: str) -> bool:
         return dish.veg_type == "nonveg"
     if diet == "jain":
         return dish.veg_type != "veg" or not dish.jain_friendly
-    return dish.veg_type != "veg"
+    if diet == "vegan":
+        return dish.veg_type != "veg" or "dairy" in dish.allergens
+    if diet == "veg":
+        return dish.veg_type != "veg"
+    raise ValueError(f"Unknown diet {diet}")
 
 
 def contains_allergen(dish: Dish, allergen: str) -> bool:
     """Check the label, then the dish name, which catches cases like fish in 'Fish Fry'."""
     if allergen in dish.allergens:
         return True
-    readable = allergen.replace("_", " ")
-    whole_word = rf"\b{re.escape(readable)}s?\b"
-    return re.search(whole_word, dish.name.lower()) is not None
+    words_in_name = split_words(dish.name)
+    allergen_words = split_words(allergen.replace("_", " "))
+    # An emoji has no words to compare, and must not match every dish.
+    return bool(allergen_words) and all(word in words_in_name for word in allergen_words)
 
 
-def find_blocks(dish: Dish, diet: str, allergens: list[str]) -> list[Block]:
+def find_food_blocks(dish: Dish, limits: FoodLimits) -> list[Block]:
     """List every diet and allergen reason that stops this user ordering this dish."""
     blocks = []
-    if breaks_diet(dish, diet):
-        blocks.append(Block("DIET_CONFLICT", f"{dish.name} does not fit a {diet} diet."))
-    for allergen in allergens:
+    for diet in limits.diets:
+        if breaks_diet(dish, diet):
+            message = f"{dish.name} does not fit a {diet} diet."
+            blocks.append(Block(dish.id, "DIET_CONFLICT", message))
+    for allergen in limits.allergens:
         if contains_allergen(dish, allergen):
-            readable = allergen.replace("_", " ")
-            blocks.append(Block("ALLERGEN_CONFLICT", f"{dish.name} contains {readable}."))
+            message = f"{dish.name} contains {allergen.replace('_', ' ')}."
+            blocks.append(Block(dish.id, "ALLERGEN_CONFLICT", message))
     return blocks

@@ -17,6 +17,6 @@ def ping() -> PingResult:
 
 def build_mcp_app():
     """Build the stateless HTTP app that serves /mcp."""
-    # Bearer tokens protect this endpoint, so the localhost-only host check is not needed.
+    # The SDK only allows localhost by default, which would reject every request on Vercel.
     security = TransportSecuritySettings(enable_dns_rebinding_protection=False)
     return mcp_server.streamable_http_app(stateless_http=True, transport_security=security)

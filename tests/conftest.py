@@ -17,6 +17,8 @@ if not urlsplit(TEST_DATABASE_URL).path.endswith("_test"):
 
 # This must run before any backend module is imported.
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
+# Behave like the live site: secure cookies, and the caller's IP read from x-real-ip.
+os.environ["VERCEL_ENV"] = "preview"
 
 BACKEND_FOLDER = Path(__file__).parent.parent / "backend"
 PASSWORD = "correct-horse-9"
@@ -68,7 +70,8 @@ def new_client():
     from backend.main import app
 
     def open_client() -> TestClient:
-        return TestClient(app, headers={"x-real-ip": f"test-{uuid4()}"})
+        ip_header = {"x-real-ip": f"test-{uuid4()}"}
+        return TestClient(app, base_url="https://testserver", headers=ip_header)
 
     return open_client
 
