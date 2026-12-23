@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from backend.api import accounts
+from backend.api import accounts, catalogue
 from backend.errors import TwiggyError
 from backend.mcp_server import build_mcp_app, mcp_server
 
@@ -32,6 +32,7 @@ def health():
 
 
 app.include_router(accounts.router)
+app.include_router(catalogue.router)
 
 # This mount matches every path, so it must stay after all other routes.
 app.mount("/", mcp_app)

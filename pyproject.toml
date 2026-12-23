@@ -34,7 +34,7 @@ entrypoint = "backend.main:app"
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-addopts = "-n 6"
+addopts = "-n 8 --dist worksteal"
 
 [tool.ruff]
 line-length = 100

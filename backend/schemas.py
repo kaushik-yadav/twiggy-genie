@@ -97,3 +97,22 @@ class TokenInfo(BaseModel):
 
 class NewToken(TokenInfo):
     token: str
+
+
+class SearchInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    query: str | None = Field(
+        default=None, max_length=100, description="Dish, cuisine or restaurant name"
+    )
+    cuisine: str | None = Field(default=None, max_length=40, description="For example Chinese")
+    veg_only: bool = False
+    max_price: int | None = Field(default=None, gt=0, description="Highest dish price in rupees")
+    min_rating: float | None = Field(default=None, ge=0, le=5, description="Restaurant rating")
+    max_eta_minutes: int | None = Field(default=None, gt=0, description="Preparation plus travel")
+    min_spice: int | None = Field(default=None, ge=0, le=5, description="4 or more is spicy")
+    max_spice: int | None = Field(default=None, ge=0, le=5, description="1 or less is mild")
+    exclude_allergens: Allergens = Field(default=[], description="Added to the profile's allergens")
+    include_closed: bool = False
+    sort_by: Literal["rating", "eta", "price"] = "rating"
+    limit: int = Field(default=10, ge=1, le=20)
