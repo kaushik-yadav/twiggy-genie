@@ -21,6 +21,7 @@ dev = [
     "pytest-asyncio==1.5.0",
     "httpx==0.29.0",
     "ruff==0.17.8",
+    "pytest-xdist==3.8.0",
 ]
 
 [tool.uv]
@@ -32,6 +33,8 @@ entrypoint = "backend.main:app"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-n 6"
 
 [tool.ruff]
 line-length = 100
