@@ -10,9 +10,9 @@ Order food from any AI assistant over MCP, or from Twiggy's own chat, with safet
 |---|---|---|---|
 | M1 Auth and profile | Live | `backend/services/accounts.py` | `tests/test_accounts.py` |
 | M2 Commerce API | Live | `backend/services/catalogue.py`, `carts.py`, `orders.py`, `simulator.py` | `tests/test_catalogue.py`, `test_search_words.py`, `test_cart.py`, `test_orders.py` |
-| M3 MCP server | Built | `backend/mcp_server.py`, `mcp_tools.py`, `backend/api/evaluation.py` | `tests/test_mcp.py`, `test_eval_token.py` |
+| M3 MCP server | Live | `backend/mcp_server.py`, `mcp_tools.py`, `backend/api/evaluation.py` | `tests/test_mcp.py`, `test_eval_token.py` |
 | M4 Genie agent | Planned | | |
-| M5 Guardrails in code | Built | `backend/services/policy.py`, `carts.py`, `orders.py` | `tests/test_policy.py`, `test_ordering_tasks.py` |
+| M5 Guardrails in code | Live | `backend/services/policy.py`, `carts.py`, `orders.py` | `tests/test_policy.py`, `test_ordering_tasks.py` |
 | M6 Evals | Planned | | |
 
 ## Run it locally
