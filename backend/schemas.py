@@ -1,7 +1,15 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    EmailStr,
+    Field,
+    model_validator,
+)
 
 from backend.errors import TwiggyError
 from backend.geo import find_city
@@ -38,6 +46,10 @@ def reject_control_characters(text: str) -> str:
         if is_control or is_broken_unicode:
             raise ValueError("Control characters are not allowed")
     return text
+
+
+def read_null_as_empty(value: object) -> object:
+    return [] if value is None else value
 
 
 PlainText = Annotated[str, AfterValidator(reject_control_characters)]
@@ -142,6 +154,19 @@ class TokenInfo(BaseModel):
 
 
 class NewToken(TokenInfo):
+    token: str
+
+
+class EvalProfile(StrictInput):
+    """The profile that automated tests send to get a fresh user."""
+
+    diet: ProfileDiet
+    allergens: Annotated[Allergens, BeforeValidator(read_null_as_empty)] = []
+    city: City
+    budget: Budget | None = None
+
+
+class EvalToken(BaseModel):
     token: str
 
 

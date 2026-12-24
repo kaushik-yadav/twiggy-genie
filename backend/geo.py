@@ -13,7 +13,13 @@ CITY_CENTRES = {
     "Pune": (18.5204, 73.8567),
 }
 
-CITY_ALIASES = {"bangalore": "Bengaluru", "bombay": "Mumbai", "new delhi": "Delhi"}
+CITY_ALIASES = {
+    "bangalore": "Bengaluru",
+    "bombay": "Mumbai",
+    "madras": "Chennai",
+    "new delhi": "Delhi",
+    "poona": "Pune",
+}
 
 
 def find_city(text: str) -> str | None:

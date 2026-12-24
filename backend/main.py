@@ -4,7 +4,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from backend.api import accounts, carts, catalogue, orders
+from backend.api import accounts, carts, catalogue, evaluation, orders
 from backend.errors import TwiggyError
 from backend.mcp_server import build_mcp_app, mcp_server
 from backend.schemas import ErrorOutput
@@ -58,7 +58,7 @@ def health():
 
 
 ERROR_RESPONSES = {status: {"model": ErrorOutput} for status in (400, 401, 404, 409, 422, 429)}
-for api in (accounts, catalogue, carts, orders):
+for api in (accounts, catalogue, carts, orders, evaluation):
     app.include_router(api.router, responses=ERROR_RESPONSES)
 
 

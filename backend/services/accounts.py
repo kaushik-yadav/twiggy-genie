@@ -1,6 +1,7 @@
 import hashlib
 import secrets
 from datetime import timedelta
+from uuid import uuid4
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
@@ -17,6 +18,7 @@ from backend.services.rate_limit import count_attempt, enforce_rate_limit, rejec
 SESSION_LIFETIME = timedelta(days=7)
 MCP_TOKEN_LIFETIME = timedelta(days=60)
 MAX_MCP_TOKENS = 10
+EVAL_USER_LIFETIME = timedelta(days=7)
 # Their password is in the README, so nobody may change them for everyone else.
 DEMO_EMAILS = {"demo.veg@example.com", "demo.nonveg@example.com"}
 # High, because this limit also stops the real user until the hour ends.
@@ -67,6 +69,42 @@ def create_user(
     except IntegrityError as error:
         db.rollback()
         raise TwiggyError("EMAIL_TAKEN", "An account with this email exists.", 409) from error
+    return user
+
+
+def limit_eval_tokens(db: Session, ip: str) -> None:
+    enforce_rate_limit(db, f"eval-token:{ip}", limit=300, window_seconds=3600)
+
+
+def delete_old_eval_users(db: Session) -> None:
+    """Remove test users past their lifetime. Their carts, orders and tokens go with them."""
+    old_users = (
+        select(User.id)
+        .where(User.is_eval, User.created_at < utc_now() - EVAL_USER_LIFETIME)
+        .limit(100)
+        # Skips users that another request is already deleting.
+        .with_for_update(skip_locked=True)
+    )
+    db.execute(delete(User).where(User.id.in_(old_users.scalar_subquery())))
+
+
+def create_eval_user(
+    db: Session, diet: str, allergens: list[str], city: str, budget: int | None
+) -> User:
+    """Create a separate user for one automated test. Without a password it cannot log in."""
+    delete_old_eval_users(db)
+    user = User(
+        email=f"eval-{uuid4()}@example.com",
+        password_hash=None,
+        name="Eval User",
+        address=build_address("1 Test Street", city, None, None),
+        diet=diet,
+        allergens=normalise_allergens(allergens),
+        budget=budget,
+        is_eval=True,
+    )
+    db.add(user)
+    db.commit()
     return user
 
 

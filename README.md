@@ -46,6 +46,16 @@ The tests rebuild and use only the database in `TEST_DATABASE_URL`.
 
 These accounts are shared, so their profiles cannot be changed and their carts may already have something in them. Signing up for your own is quicker to test with.
 
+## Get a test token
+
+One request creates a fresh user with the profile you send, and returns a bearer token for `/mcp`. `allergens` and `budget` are optional. Test users are kept for at least 7 days.
+
+```bash
+curl https://twiggy-genie-ten-pi.vercel.app/api/eval/token -H "Content-Type: application/json" \
+  -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
+# {"token": "twiggy_mcp_..."}
+```
+
 ## Try the API
 
 ```bash

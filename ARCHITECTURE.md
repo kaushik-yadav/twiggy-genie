@@ -138,5 +138,6 @@ The confirmation lives in code because a prompt can be talked out of a rule and 
 | No delivery fee or tax | The dataset has none, so "under Rs 300" means the full total |
 | Tracking runs on a sped-up five-minute clock | A real 40-minute delivery cannot be shown in a demo. Every order response says so |
 | Order stage is computed from the clock | Serverless hosting has no background worker, and this cannot fall behind |
+| Automated tests get their own users from `POST /api/eval/token` | Each has no password, so it only works through its token. They are deleted after 7 days when a new one is made, and one address can create 300 an hour |
 | Tables are created by the seed script, without migrations | Enough for a five-day build. A real product would use Alembic |
 | Neon, not Supabase | Supabase pauses quiet free projects, which would break the live link |
