@@ -33,11 +33,13 @@ flowchart LR
 | `backend/services/allergens.py` | Reads allergen wording such as "shell fish" or "kaju" |
 | `backend/services/search_words.py` | Reads search wording such as "chicken biryani for two" |
 | `backend/services/negation.py` | Finds the food a search wants to avoid, such as "egg free" or "paneer nahi" |
+| `backend/services/words.py` | Splits text in any script into words, and makes plurals singular |
 | `backend/services/catalogue.py` | Search, menus, delivery time, and the one safety check used everywhere |
 | `backend/services/carts.py` | Cart changes, and limits named in chat |
 | `backend/services/orders.py` | Preview, confirmation, placing, cancelling |
 | `backend/services/simulator.py` | Order stage worked out from the clock |
-| `backend/services/accounts.py` | Users, passwords, tokens |
+| `backend/services/accounts.py` | Users, passwords, tokens, login limits |
+| `backend/services/rate_limit.py` | Counts attempts in the database, so limits hold across servers |
 | `backend/api/` | REST routes, no rules of their own |
 | `backend/views.py` | What callers may see. Restaurant descriptions are left out here |
 
@@ -126,6 +128,8 @@ The confirmation lives in code because a prompt can be talked out of a rule and 
 | Food named after "no" in a search is avoided, and unclear wording avoids more | Leaving out one dish too many is safer than showing one the user cannot eat |
 | Unknown request fields are refused | A misspelled `allergies` would otherwise be ignored silently |
 | 1,000 failed logins an hour lock an account, wherever they come from | A low limit would let a stranger lock out a real user. Successful logins do not count |
+| Demo profiles are read-only, and their tokens cannot be revoked or used up | Their password is public, so one visitor could otherwise break them for the next |
+| Very common passwords are refused | They are the first guesses of any attacker |
 | Search reads simple phrases, but assistants are told to use the filters | The wording rules are a safety net for text a model passes on unchanged, not a language parser to grow |
 | Search says why dishes were left out | An assistant can say "all of these contain soy" instead of "nothing found" |
 | A restaurant matches only by its full name | "Biryani Hub 96" sells seafood, so its name says nothing about its food |
