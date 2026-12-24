@@ -34,18 +34,22 @@ from backend.views import (
 )
 
 READS = ToolAnnotations(read_only_hint=True, open_world_hint=False)
+# Not marked read-only, because limits named in chat are saved to the cart.
+SAVES_LIMITS = ToolAnnotations(
+    read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False
+)
 CHANGES_CART = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
 # Clients that respect this hint ask the user before running the tool.
-CHANGES_ORDER = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False)
+ASK_USER_FIRST = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False)
 
 
 def search_restaurants(db: Session, user: User, body: SearchInput) -> SearchOutput:
     filters = catalogue.SearchFilters(**body.model_dump())
-    return show_search(user, catalogue.search_restaurants(db, user, filters))
+    return show_search(user, carts.search_and_save_limits(db, user, filters))
 
 
 def get_menu(db: Session, user: User, body: GetMenuInput) -> MenuOutput:
-    restaurant, views, limits = catalogue.get_menu(db, user, **body.model_dump())
+    restaurant, views, limits = carts.get_menu_and_save_limits(db, user, **body.model_dump())
     return show_menu(restaurant, views, limits)
 
 
@@ -59,6 +63,10 @@ def update_cart_item(db: Session, user: User, body: UpdateCartItemInput) -> Cart
 
 def view_cart(db: Session, user: User, body: NoInput) -> CartOutput:
     return show_cart(user, carts.get_cart(db, user, lock=True))
+
+
+def clear_cart(db: Session, user: User, body: NoInput) -> CartOutput:
+    return show_cart(user, carts.clear_cart(db, user))
 
 
 def preview_order(db: Session, user: User, body: PreviewInput) -> PreviewOutput:
@@ -93,18 +101,21 @@ TOOLS = {
         search_restaurants,
         SearchInput,
         SearchOutput,
-        READS,
+        SAVES_LIMITS,
         "Find restaurants in the user's city with dishes they can safely eat. Put only a dish, "
         "cuisine or restaurant name in query, and use the filters for everything else: price, "
-        "spice, delivery time, diet and allergens. If nothing is found, left_out says why.",
+        "spice, delivery time and allergens. Use veg_only for one vegetarian dish or a mixed "
+        "group, and diet only when it covers the whole order. A diet stays on until the order is "
+        "placed, and allergies stay on until clear_cart. If nothing is found, "
+        "left_out_dishes says why.",
     ),
     "get_menu": TwiggyTool(
         get_menu,
         GetMenuInput,
         MenuOutput,
-        READS,
+        SAVES_LIMITS,
         "Show every dish of one restaurant. Dishes with can_order false must not be offered; "
-        "blocked_reasons explains why.",
+        "blocked_reasons explains why. diet and exclude_allergens stay on, as in a search.",
     ),
     "add_to_cart": TwiggyTool(
         add_to_cart,
@@ -130,6 +141,15 @@ TOOLS = {
         READS,
         "Show the cart, its total and its delivery time.",
     ),
+    "clear_cart": TwiggyTool(
+        clear_cart,
+        NoInput,
+        CartOutput,
+        ASK_USER_FIRST,
+        "Empty the cart and forget the diet, allergies and price limit named in chat. Call this "
+        "only when the user asks to start over or takes back something they said. Their saved "
+        "profile still applies.",
+    ),
     "preview_order": TwiggyTool(
         preview_order,
         PreviewInput,
@@ -137,13 +157,13 @@ TOOLS = {
         CHANGES_CART,
         "Check the cart and get a confirmation_id for it. Show the dishes, total and address to "
         "the user and ask if they want to order. If they named a price limit, send it as "
-        "max_total. This does not place the order.",
+        "max_total; it stays on for later previews. This does not place the order.",
     ),
     "place_order": TwiggyTool(
         place_order,
         PlaceOrderInput,
         PlaceOrderOutput,
-        CHANGES_ORDER,
+        ASK_USER_FIRST,
         "Place the order. Call this only after the user has seen the preview and said yes to it, "
         "with the confirmation_id from that preview. If the status is needs_second_confirmation, "
         "nothing was ordered: ask the user again before using the new confirmation_id.",
@@ -159,7 +179,7 @@ TOOLS = {
         cancel_order,
         CancelOrderInput,
         OrderOutput,
-        CHANGES_ORDER,
+        ASK_USER_FIRST,
         "Cancel an order that the kitchen has not started. Call this only when the user asks.",
     ),
 }

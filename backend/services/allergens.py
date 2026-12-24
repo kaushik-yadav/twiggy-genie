@@ -3,23 +3,25 @@ from difflib import get_close_matches
 
 from backend.services.words import tokenise
 
-TRACKED_ALLERGENS = {"peanut", "tree_nut", "dairy", "gluten", "soy", "egg", "shellfish"}
+# Allergens the dataset can answer for. Meat is known from the dish type, the rest from labels.
+TRACKED_ALLERGENS = {"peanut", "tree_nut", "dairy", "gluten", "soy", "egg", "shellfish", "meat"}
 
 # Everyday words for each allergen, in singular form and without spaces.
 WORDS_BY_ALLERGEN = {
     "peanut": "peanut groundnut monkeynut peanutbutter moongphali moongfali mungfali mungphali "
-    "singdana मूंगफली 🥜",
+    "singdana shengdana satay मूंगफली 🥜",
     "tree_nut": "treenut cashew cashewnut kaju almond badam walnut akhrot pistachio pista hazelnut "
-    "pecan macadamia brazilnut pinenut dryfruit काजू बादाम 🌰",
+    "pecan macadamia brazilnut pinenut dryfruit kajoo caju काजू बादाम अखरोट 🌰",
     "dairy": "dairy milk lactose cheese paneer panner butter ghee curd dahi yogurt yoghurt cream "
-    "malai khoya mawa whey casein buttermilk lassi doodh दूध पनीर घी दही 🥛 🧀 🧈",
-    "gluten": "gluten wheat maida atta suji sooji rava semolina barley rye gehu celiac coeliac "
-    "गेहूं मैदा 🌾",
-    "soy": "soy soya soybean soyabean soysauce tofu edamame सोया",
-    "egg": "egg anda ande mayonnaise mayo अंडा अंडे 🥚",
+    "malai khoya mawa whey casein buttermilk lassi doodh dudh diary panir lactos "
+    "डेयरी दूध पनीर घी दही 🥛 🧀 🧈",
+    "gluten": "gluten wheat maida atta suji sooji rava semolina barley rye bread roti flour "
+    "gehu celiac coeliac ग्लूटेन गेहूं मैदा 🌾",
+    "soy": "soy soya soja soybean soyabean soysauce tofu edamame सोया सोयाबीन",
+    "egg": "egg anda ande omelette omelet mayonnaise mayo अंडा अंडे 🥚",
     "shellfish": "shellfish prawn shrimp crab lobster crustacean mollusc clam oyster squid jhinga "
     "झींगा 🦐 🦀 🦞",
-    "fish": "fish machli machhli machhi मछली 🐟",
+    "fish": "fish salmon tuna machli machhli machhi मछली 🐟",
 }
 
 # Words that stand for more than one allergen.
@@ -35,10 +37,15 @@ CONNECTING_WORDS = set(
     "none nil nothing na n known cow please severe very strictly cannot cant dont do does can eat "
     "take only just also but if it that this they he she child kid son daughter wife husband "
     "anything everything containing contain avoid avoiding exclude excluding give want "
-    "like put use".split()
+    "like put use anaphylactic anaphylaxis".split()
 )
 
-SPELLING_MATCH_SCORE = 0.84
+SPELLING_MATCH_SCORE = 0.8
+# Everyday words that look like a misspelled allergen, such as 'salty' and 'satay'.
+NOT_MISSPELLED = set(
+    "attach batter better bitter break broad butternut claim finish flavour floor ground handle "
+    "manner pasta ready salty".split()
+)
 # Endings that name what is left out, such as 'glutenfree' and 'eggless'.
 JOINED_ENDINGS = ("free", "less")
 
@@ -64,12 +71,13 @@ def look_up_exact(word: str) -> list[str]:
     return []
 
 
-def look_up_misspelled(word: str) -> list[str]:
+def look_up_misspelled(word: str) -> set[str]:
+    """Find every allergen a word may stand for: 'almon' is as close to salmon as to almond."""
     singular = word.removesuffix("free").removesuffix("s")
-    if len(singular) < 5:
-        return []
-    similar = get_close_matches(singular, WORD_INDEX, n=1, cutoff=SPELLING_MATCH_SCORE)
-    return WORD_INDEX[similar[0]] if similar else []
+    if len(singular) < 5 or singular in NOT_MISSPELLED:
+        return set()
+    similar = get_close_matches(singular, WORD_INDEX, n=3, cutoff=SPELLING_MATCH_SCORE)
+    return {allergen for match in similar for allergen in WORD_INDEX[match]}
 
 
 def is_connecting_word(word: str) -> bool:
@@ -101,7 +109,8 @@ def parse_phrase(words: list[str]) -> set[str]:
             continue
         word = words[position]
         if not is_connecting_word(word):
-            found.update(look_up_exact(word) or look_up_misspelled(word) or [word])
+            # A misspelled word is kept beside the guess, so a wrong guess never hides a food.
+            found.update(look_up_exact(word) or {word, *look_up_misspelled(word)})
         position += 1
     return found
 
@@ -112,6 +121,21 @@ def normalise_allergens(names: list[str]) -> list[str]:
     for name in names:
         result.update(parse_allergen_text(name))
     return sorted(result)
+
+
+def find_missed_allergies(
+    text: str, already_avoided: list[str], dish_words: list[str]
+) -> list[str]:
+    """A safety net for wording such as 'peanuts, I'm allergic', which the search reader misses."""
+    mentions_allergy = re.search(r"allerg|intoleran|coeliac|celiac|एलर्ज", text.lower())
+    denies_allergy = re.search(r"\b(no|not|without|koi)\s+(\w+\s+)?allerg", text.lower())
+    if not mentions_allergy or denies_allergy:
+        return []
+    missed = {name for name in normalise_allergens([text]) if name in WORDS_BY_ALLERGEN}
+    if any(name in WORDS_BY_ALLERGEN for name in already_avoided):
+        # In 'paneer, allergic to peanuts' the allergy is known, and paneer is the wanted dish.
+        missed -= set(normalise_allergens(dish_words))
+    return sorted(missed - set(already_avoided))
 
 
 def untracked_allergens(allergens: list[str]) -> list[str]:

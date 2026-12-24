@@ -1,0 +1,54 @@
+from backend.services.catalogue import SearchResult
+
+LIMIT_WORDS = {"under", "below", "within", "less"}
+SPICE_WORDS = {"spicy", "mild"}
+SIMILAR_NAMES_NOTE = (
+    "Nothing matches this search. similar_restaurant_names lists restaurants with a close name. "
+    "Ask the user if they meant one of them."
+)
+
+
+def write_search_note(result: SearchResult) -> str | None:
+    """Tell the assistant which parts of the search text had no effect."""
+    if result.similar_restaurant_names:
+        notes = [SIMILAR_NAMES_NOTE]
+    else:
+        notes = [explain_missing_dish(result), explain_ignored_limits(result)]
+    notes.append(explain_avoided_foods(result))
+    return " ".join(note for note in notes if note) or None
+
+
+def explain_missing_dish(result: SearchResult) -> str | None:
+    if result.unmatched_words:
+        words = ", ".join(f"'{word}'" for word in result.unmatched_words)
+        return (
+            f"No dish in this city matches {words}. Check the spelling. If the user asked for "
+            "that dish, say it is not available before offering another."
+        )
+    found_nothing = not result.restaurants and not result.left_out_dishes
+    if result.meaning.menu_words and found_nothing:
+        words = " ".join(result.meaning.menu_words)
+        return f"No dish is called '{words}'. Search again with only the dish name."
+    return None
+
+
+def explain_ignored_limits(result: SearchResult) -> str | None:
+    ignored = set(result.ignored_words)
+    has_number = any(word.isdigit() for word in ignored)
+    if ignored & SPICE_WORDS or (has_number and ignored & LIMIT_WORDS):
+        return (
+            "Price, time and spice words in the query have no effect. Use filters such as "
+            "max_price, max_eta_minutes, min_spice and max_spice."
+        )
+    return None
+
+
+def explain_avoided_foods(result: SearchResult) -> str | None:
+    """Without this, a dish blocked later because of the search text looks like a mistake."""
+    if not result.avoided_foods:
+        return None
+    foods = ", ".join(food.replace("_", " ") for food in result.avoided_foods)
+    return (
+        f"The search text was read as 'avoid {foods}'. Over MCP this stays on like an allergy "
+        "until clear_cart. If that is wrong, tell the user."
+    )

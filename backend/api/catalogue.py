@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query
 
 from backend.api.dependencies import Database, Shopper
-from backend.schemas import MenuInput, RecordId, SearchInput
+from backend.schemas import ChatLimits, RecordId, SearchInput
 from backend.services import catalogue
 from backend.views import MenuOutput, SearchOutput, show_menu, show_search
 
@@ -19,7 +19,7 @@ def search(query: Annotated[SearchInput, Query()], user: Shopper, db: Database) 
 
 @router.get("/{restaurant_id}/menu")
 def menu(
-    restaurant_id: RecordId, query: Annotated[MenuInput, Query()], user: Shopper, db: Database
+    restaurant_id: RecordId, query: Annotated[ChatLimits, Query()], user: Shopper, db: Database
 ) -> MenuOutput:
     restaurant, views, limits = catalogue.get_menu(
         db, user, restaurant_id, query.diet, query.exclude_allergens

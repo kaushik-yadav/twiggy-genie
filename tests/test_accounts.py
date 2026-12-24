@@ -311,6 +311,16 @@ def test_demo_logins_from_the_readme_work(new_client):
     assert new_client().post("/api/auth/login", json=login).status_code == 200
 
 
+def test_a_demo_login_starts_with_a_clean_cart(new_client):
+    login = {"email": DEMO_USERS[0][0], "password": DEMO_PASSWORD}
+    first_visitor, next_visitor = new_client(), new_client()
+    first_visitor.post("/api/auth/login", json=login)
+    first_visitor.post("/api/cart/items", json={"dish_id": "D0001", "exclude_allergens": ["soy"]})
+    next_visitor.post("/api/auth/login", json=login)
+    cart = next_visitor.get("/api/cart").json()
+    assert (cart["items"], cart["applied_allergens"]) == ([], ["peanut"])
+
+
 def test_demo_accounts_cannot_be_changed(new_client):
     assert {user[0] for user in DEMO_USERS} == DEMO_EMAILS
     client = new_client()

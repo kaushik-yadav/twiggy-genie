@@ -43,10 +43,11 @@ class QueryMeaning:
     ignored: list[str] = field(default_factory=list)
 
     @property
-    def names_something_unknown(self) -> bool:
-        """True for a word like 'pizza', which may be a dish we do not have."""
+    def unknown_words(self) -> list[str]:
+        """Words like 'pizza', which may name a dish we do not have."""
         words = [word for word in self.ignored if word not in DESCRIPTIVE_WORDS]
-        return any(is_word(word) and not word.isdigit() for word in words)
+        # A single letter is left over from a word like "I'm".
+        return [word for word in words if is_word(word) and len(word) > 1 and not word.isdigit()]
 
     @property
     def is_empty(self) -> bool:

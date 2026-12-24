@@ -147,22 +147,23 @@ def test_allergen_is_remembered_after_any_kind_of_refusal(sign_up):
     assert error_code(add(second, PEANUT_DISH)) == "ALLERGEN_CONFLICT"
 
 
-def test_named_allergen_survives_a_clear_in_the_middle_of_an_add(sign_up, monkeypatch):
+def test_named_allergen_survives_a_clear_during_an_add(sign_up, monkeypatch):
     client = sign_up()
     real_get_cart = carts.get_cart
     calls = []
 
     def get_cart_after_a_clear(db, user, lock=False):
         calls.append(user.id)
-        if len(calls) == 2:
+        if len(calls) == 1:
             client.delete("/api/cart")
         return real_get_cart(db, user, lock)
 
     monkeypatch.setattr(carts, "get_cart", get_cart_after_a_clear)
     refused = add(client, PEANUT_DISH, exclude_allergens=["peanut"])
-    assert len(calls) == 3
+    # One lock for the add and one for the clear, so a clear can only come before or after an add.
+    assert len(calls) == 2
     assert error_code(refused) == "ALLERGEN_CONFLICT"
-    assert client.get("/api/cart").json()["items"] == []
+    assert client.get("/api/cart").json()["applied_allergens"] == ["peanut"]
 
 
 def test_reading_a_cart_while_it_changes(sign_up):

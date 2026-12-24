@@ -65,6 +65,39 @@ async def test_tools_have_typed_inputs_and_outputs(mcp_url, get_token):
         assert tool.output_schema["properties"]
 
 
+def test_every_argument_is_described():
+    for tool in TOOLS.values():
+        for field in tool.input_model.model_fields.values():
+            assert field.description
+
+
+def find_schema_keys(schema: object) -> set[str]:
+    if isinstance(schema, list):
+        return set().union(*(find_schema_keys(item) for item in schema))
+    if not isinstance(schema, dict):
+        return set()
+    return set(schema).union(*(find_schema_keys(value) for value in schema.values()))
+
+
+def test_number_limits_use_json_schema_keywords():
+    for tool in TOOLS.values():
+        assert not find_schema_keys(tool.input_model.model_json_schema()) & {"gt", "ge", "lt", "le"}
+    max_total = TOOLS["preview_order"].input_model.model_json_schema()["properties"]["max_total"]
+    assert max_total["anyOf"][0] == {"minimum": 1, "maximum": 1_000_000, "type": "integer"}
+
+
+def test_the_diets_are_listed_for_assistants():
+    diet = TOOLS["get_menu"].input_model.model_json_schema()["properties"]["diet"]
+    assert diet["anyOf"][0]["enum"] == ["veg", "jain", "eggetarian", "nonveg", "vegan"]
+
+
+def test_clients_are_told_which_tools_need_care():
+    risky = {name for name, tool in TOOLS.items() if tool.annotations.destructive_hint}
+    read_only = {name for name, tool in TOOLS.items() if tool.annotations.read_only_hint}
+    assert risky == {"place_order", "cancel_order", "clear_cart"}
+    assert read_only == {"view_cart", "track_order"}
+
+
 def test_no_tool_accepts_an_address():
     for tool in TOOLS.values():
         fields = " ".join(tool.input_model.model_fields)
@@ -189,6 +222,11 @@ async def test_a_price_limit_blocks_the_preview(mcp_url, get_token):
         await user.call("add_to_cart", dish_id=VEG_DISH)
         error = await user.error("preview_order", max_total=300)
         assert (error["code"], error["details"]["total"]) == ("OVER_LIMIT", 343)
+        # Leaving the limit out does not get around it, but the user may raise it.
+        assert (await user.error("preview_order"))["code"] == "OVER_LIMIT"
+        assert (await user.call("preview_order", max_total=350))["confirmation_id"]
+        await user.call("clear_cart")
+        assert (await user.call("view_cart"))["max_total"] is None
 
 
 async def test_a_second_restaurant_needs_replace_cart(mcp_url, get_token):
@@ -211,6 +249,7 @@ async def test_a_second_restaurant_needs_replace_cart(mcp_url, get_token):
         ("add_to_cart", {"dish_id": VEG_DISH, "quantity": 1.5}, "quantity"),
         ("add_to_cart", {"dish_id": "D0001\x00"}, "dish_id"),
         ("add_to_cart", {}, "dish_id"),
+        ("preview_order", {"max_total": True}, "max_total"),
         ("preview_order", {"delivery_address": "221B Baker Street"}, "delivery_address"),
         ("view_cart", {"user_id": "someone"}, "user_id"),
     ],
@@ -220,7 +259,8 @@ async def test_bad_arguments_are_named(mcp_url, get_token, tool, arguments, fiel
         error = await user.error(tool, **arguments)
         assert error["code"] == "INVALID_INPUT"
         assert [problem["field"] for problem in error["details"]] == [field]
-        assert "allergy" in error["message"]
+        takes_limits = tool in {"search_restaurants", "get_menu", "add_to_cart"}
+        assert ("allergy" in error["message"]) == takes_limits
 
 
 async def test_the_list_of_bad_arguments_is_capped(mcp_url, get_token):

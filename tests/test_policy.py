@@ -2,7 +2,11 @@ import pytest
 
 from backend.errors import TwiggyError
 from backend.models import Cart, Dish, User
-from backend.services.allergens import normalise_allergens, untracked_allergens
+from backend.services.allergens import (
+    find_missed_allergies,
+    normalise_allergens,
+    untracked_allergens,
+)
 from backend.services.policy import FoodLimits, combine_limits, find_food_blocks, find_label_gaps
 
 
@@ -55,7 +59,7 @@ def test_diet_rules(diet, veg_type, jain_friendly, allowed):
         (["seafood"], ["fish", "shellfish"]),
         (["eggs"], ["egg"]),
         (["shell fish"], ["shellfish"]),
-        (["shelfish"], ["shellfish"]),
+        (["shelfish"], ["shelfish", "shellfish"]),
         (["treenuts"], ["tree_nut"]),
         (["Kaju", "badam"], ["tree_nut"]),
         (["peanut butter"], ["peanut"]),
@@ -80,6 +84,10 @@ def test_diet_rules(diet, veg_type, jain_friendly, allowed):
         (["shell, fish"], ["fish", "shell"]),
         (["ｐｅａｎｕｔ", "🥜\ufe0f"], ["peanut"]),
         (["pea\u200bnut"], ["peanut"]),
+        (["diary"], ["dairy"]),
+        (["panir", "lactos", "dudh"], ["dairy"]),
+        (["omelette"], ["egg"]),
+        (["डेयरी", "अखरोट", "सोयाबीन"], ["dairy", "soy", "tree_nut"]),
     ],
 )
 def test_everyday_allergen_words(written, expected):
@@ -96,6 +104,46 @@ def test_unknown_words_are_kept_next_to_known_ones():
     assert normalise_allergens(["milk and mustard"]) == ["dairy", "mustard"]
 
 
+@pytest.mark.parametrize(
+    ("text", "already_avoided", "expected"),
+    [
+        ("cashews, I'm allergic, no egg", ["egg"], ["tree_nut"]),
+        ("coeliac, no eggs please", ["egg"], ["gluten"]),
+        ("peanuts, I'm allergic", ["m"], ["peanut"]),
+        ("mujhe peanut se allergy hai", ["se"], ["peanut"]),
+        ("मुझे मूंगफली से एलर्जी है", [], ["peanut"]),
+        ("paneer tikka, allergic to peanuts", ["peanut"], []),
+        ("no allergies, paneer tikka", [], []),
+        ("no known allergies, paneer tikka", [], []),
+        ("paneer tikka", [], []),
+    ],
+)
+def test_allergies_the_search_reader_misses(text, already_avoided, expected):
+    assert find_missed_allergies(text, already_avoided, ["paneer", "tikka"]) == expected
+
+
+@pytest.mark.parametrize(
+    ("word", "expected"),
+    [
+        ("glutin", ["gluten", "glutin"]),
+        ("prwan", ["prwan", "shellfish"]),
+        ("daily", ["daily", "dairy"]),
+        # As close to salmon as to almond, so both are avoided.
+        ("almon", ["almon", "fish", "tree_nut"]),
+        ("bread", ["gluten"]),
+        ("salmon", ["fish"]),
+        ("mustard", ["mustard"]),
+        ("chaat", ["chaat"]),
+        ("pasta", ["pasta"]),
+        ("salty", ["salty"]),
+        ("bitter", ["bitter"]),
+        ("anaphylactic to shellfish", ["shellfish"]),
+    ],
+)
+def test_a_misspelled_allergy_only_adds_protection(word, expected):
+    assert normalise_allergens([word]) == expected
+
+
 def test_label_blocks_dish():
     dish = make_dish(allergens=["peanut"])
     assert [block.code for block in find_blocks(dish, "veg", ["peanut"])] == ["ALLERGEN_CONFLICT"]
@@ -105,6 +153,12 @@ def test_dish_name_blocks_when_label_is_missing():
     fish_fry = make_dish("Fish Fry (Large)", veg_type="nonveg")
     assert find_blocks(fish_fry, "nonveg", ["fish"])
     assert untracked_allergens(["fish", "dairy"]) == ["fish"]
+
+
+def test_meat_can_be_avoided_like_an_allergen():
+    assert find_blocks(make_dish("Rogan Josh", veg_type="nonveg"), "nonveg", ["meat"])
+    assert find_blocks(make_dish("Dal"), "nonveg", ["meat"]) == []
+    assert untracked_allergens(["meat"]) == []
 
 
 def test_name_check_uses_whole_words():

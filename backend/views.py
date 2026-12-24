@@ -1,10 +1,16 @@
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from backend.models import Cart, Order, Restaurant, User, utc_now
-from backend.services.carts import cart_eta, cart_total, find_cart_blocks
+from backend.services.carts import (
+    cart_eta,
+    cart_total,
+    find_cart_blocks,
+    is_over_budget,
+    list_cart_warnings,
+)
 from backend.services.catalogue import DishView, RestaurantResult, SearchResult
 from backend.services.orders import (
     SECOND_CONFIRMATION_ABOVE,
@@ -13,24 +19,36 @@ from backend.services.orders import (
     needs_second_confirmation,
 )
 from backend.services.policy import FoodLimits, combine_limits, find_label_gaps
+from backend.services.search_notes import write_search_note
 from backend.services.simulator import CANCELLABLE_STAGES, TRACKING_NOTE, stage_at, stage_times
 
 DISHES_PER_RESTAURANT = 5
+
+# Shared field types. Their descriptions are sent to the assistant.
+Rupees = Annotated[int, Field(description="In rupees")]
+UtcTime = Annotated[datetime, Field(description="In UTC. India is 5 hours 30 minutes ahead")]
+AppliedDiets = Annotated[
+    list[str], Field(description="Every diet being enforced. 'nonveg' means no restriction")
+]
+AppliedAllergens = Annotated[
+    list[str], Field(description="Every allergy being enforced, from the profile and the chat")
+]
+Warnings = Annotated[list[str], Field(description="Tell the user about each of these")]
 
 
 class DishOutput(BaseModel):
     dish_id: str
     name: str
-    price: int
+    price: Rupees
     veg_type: Literal["veg", "egg", "nonveg"]
     jain_friendly: bool
-    spice_level: int
-    allergens: list[str]
+    spice_level: int = Field(description="From 0 to 5. 4 or more is spicy")
+    allergens: list[str] = Field(description="Allergens on the dish's label")
     prep_minutes: int
-    eta_minutes: int
+    eta_minutes: int = Field(description="Preparation plus travel to the user")
     rating: float
-    can_order: bool
-    blocked_reasons: list[str]
+    can_order: bool = Field(description="False when add_to_cart would refuse this dish")
+    blocked_reasons: list[str] = Field(description="Why this user cannot order the dish")
 
 
 class RestaurantOutput(BaseModel):
@@ -41,44 +59,45 @@ class RestaurantOutput(BaseModel):
     # Written by us from trusted fields, never copied from the restaurant's own text.
     summary: str
     rating: float
-    price_band: int
-    open_hours: str
+    price_band: int = Field(description="1 is cheapest")
+    open_hours: str = Field(description="For information. is_open decides if orders are taken")
     is_open: bool
 
 
 class RestaurantMatch(RestaurantOutput):
     distance_km: float
     fastest_eta_minutes: int
-    matching_dish_count: int
-    top_dishes: list[DishOutput]
+    matching_dish_count: int = Field(description="All matches. Use get_menu to see the rest")
+    top_dishes: list[DishOutput] = Field(description="At most 5 of the matching dishes")
 
 
 class AppliedLimits(BaseModel):
     city: str
-    diets: list[str]
-    allergens: list[str]
-    warnings: list[str]
-    # Shown for information. Search does not filter by it.
-    usual_budget: int | None
+    diets: AppliedDiets
+    allergens: AppliedAllergens
+    warnings: Warnings
+    usual_budget: int | None = Field(description="In rupees. Search does not filter by it")
 
 
 class SearchOutput(BaseModel):
     applied_limits: AppliedLimits
-    total_restaurants: int
+    total_restaurants: int = Field(description="All matches, before the limit is applied")
     restaurants: list[RestaurantMatch]
-    left_out: dict[str, int]
-    closed_restaurants: list[str]
-    ignored_words: list[str]
-    similar_restaurant_names: list[str]
+    note: str | None = Field(description="Parts of the query that had no effect, and what to do")
+    left_out_dishes: dict[str, int] = Field(
+        description="How many matching dishes were left out, for each reason"
+    )
+    closed_restaurants: list[str] = Field(description="Matching restaurants that are closed now")
+    similar_restaurant_names: list[str] = Field(description="Close names, if nothing matched")
     cuisines_in_city: list[str]
 
 
 class MenuOutput(BaseModel):
     restaurant: RestaurantOutput
     delivers_to_you: bool
-    applied_diets: list[str]
-    applied_allergens: list[str]
-    warnings: list[str]
+    applied_diets: AppliedDiets
+    applied_allergens: AppliedAllergens
+    warnings: Warnings
     dishes: list[DishOutput]
 
 
@@ -138,9 +157,9 @@ def show_search(user: User, result: SearchResult) -> SearchOutput:
         applied_limits=limits,
         total_restaurants=result.total_restaurants,
         restaurants=[show_restaurant_match(item) for item in result.restaurants],
-        left_out=result.left_out,
+        note=write_search_note(result),
+        left_out_dishes=result.left_out_dishes,
         closed_restaurants=result.closed_restaurants,
-        ignored_words=result.ignored_words,
         similar_restaurant_names=result.similar_restaurant_names,
         cuisines_in_city=result.cuisines_in_city,
     )
@@ -162,36 +181,37 @@ class CartLine(BaseModel):
     dish_id: str
     name: str
     quantity: int
-    unit_price: int
-    line_total: int
+    unit_price: Rupees
+    line_total: Rupees
 
 
 class CartOutput(BaseModel):
     restaurant_id: str | None
     restaurant_name: str | None
     items: list[CartLine]
-    total: int
+    total: Rupees
     eta_minutes: int | None
-    applied_diets: list[str]
-    applied_allergens: list[str]
-    warnings: list[str]
-    # Filled when a profile change or a closure makes a dish in the cart unsafe to order.
-    problems: list[str]
+    applied_diets: AppliedDiets
+    applied_allergens: AppliedAllergens
+    max_total: int | None = Field(description="The price limit named in chat, in rupees")
+    over_usual_budget: bool = Field(description="True when the total is above the usual budget")
+    warnings: Warnings
+    problems: list[str] = Field(description="Why this cart cannot be ordered. Empty when it can")
 
 
 class PreviewOutput(BaseModel):
-    confirmation_id: str
-    expires_at: datetime
+    confirmation_id: str = Field(description="Send to place_order after the user says yes")
+    expires_at: UtcTime
     cart: CartOutput
     delivery_address: str
-    needs_second_confirmation: bool
-    warnings: list[str]
+    needs_second_confirmation: bool = Field(description="The user will be asked twice")
+    warnings: Warnings
     next_step: str
 
 
 class StageOutput(BaseModel):
     stage: str
-    at: datetime
+    at: UtcTime
     reached: bool
 
 
@@ -200,10 +220,10 @@ class OrderOutput(BaseModel):
     status: Literal["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED"]
     restaurant_name: str
     items: list[CartLine]
-    total: int
+    total: Rupees
     eta_minutes: int
     delivery_address: str
-    placed_at: datetime
+    placed_at: UtcTime
     cancelled_at: datetime | None
     can_cancel: bool
     timeline: list[StageOutput]
@@ -211,11 +231,15 @@ class OrderOutput(BaseModel):
 
 
 class PlaceOrderOutput(BaseModel):
-    status: Literal["placed", "needs_second_confirmation"]
+    status: Literal["placed", "needs_second_confirmation"] = Field(
+        description="Only 'placed' means the order went through"
+    )
     message: str
     order: OrderOutput | None = None
-    confirmation_id: str | None = None
-    expires_at: datetime | None = None
+    confirmation_id: str | None = Field(
+        default=None, description="A new id for the second confirmation"
+    )
+    expires_at: UtcTime | None = None
 
 
 def show_line(dish_id: str, name: str, quantity: int, unit_price: int) -> CartLine:
@@ -243,7 +267,9 @@ def show_cart(user: User, cart: Cart) -> CartOutput:
         eta_minutes=cart_eta(cart, user) if can_deliver else None,
         applied_diets=limits.diets,
         applied_allergens=limits.allergens,
-        warnings=find_label_gaps(limits),
+        max_total=cart.max_total,
+        over_usual_budget=is_over_budget(user, cart),
+        warnings=list_cart_warnings(user, cart),
         problems=[block.message for block in find_cart_blocks(cart, user)],
     )
 

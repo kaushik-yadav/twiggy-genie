@@ -120,9 +120,13 @@ class Cart(Base):
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
     restaurant_id: Mapped[str | None] = mapped_column(ForeignKey("restaurants.id"))
-    # Limits named in chat, enforced on top of the profile until the order is placed.
+    # Limits named in chat, enforced on top of the profile. An order ends the diets and the price
+    # limit, but allergies stay until the user clears the cart.
     extra_diets: Mapped[list[str]] = mapped_column(default=list)
     extra_allergens: Mapped[list[str]] = mapped_column(default=list)
+    max_total: Mapped[int | None]
+    # The dish price limit of the last search. A cart above it only gets a warning.
+    searched_price: Mapped[int | None]
     version: Mapped[int] = mapped_column(default=0)
     restaurant: Mapped[Restaurant | None] = relationship()
     items: Mapped[list["CartItem"]] = relationship(

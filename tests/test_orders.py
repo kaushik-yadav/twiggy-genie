@@ -167,19 +167,24 @@ def test_order_uses_the_newest_profile(sign_up, step):
     assert refusal.value.code == "ALLERGEN_CONFLICT"
 
 
+def place_after_change(client, db, confirmation_id, change) -> str:
+    """Try to order after a catalogue change that is never committed, so no other test sees it."""
+    user = db.get(User, client.get("/api/me").json()["id"])
+    db.execute(change)
+    with pytest.raises(TwiggyError) as refusal:
+        place_order(db, user, confirmation_id)
+    db.rollback()
+    assert client.get("/api/orders").json() == []
+    return refusal.value.code
+
+
 def test_price_change_after_preview_stops_the_order(sign_up, db):
     client = sign_up(city="Chennai")
     dish = next(row for row in load_rows("dishes.json") if row["restaurant_id"] == "R090")
     add(client, dish["id"])
     confirmation_id = preview(client).json()["confirmation_id"]
-    set_price = update(Dish).where(Dish.id == dish["id"])
-    try:
-        db.execute(set_price.values(price=dish["price"] + 1))
-        db.commit()
-        assert error_code(place(client, confirmation_id)) == "PREVIEW_OUTDATED"
-    finally:
-        db.execute(set_price.values(price=dish["price"]))
-        db.commit()
+    change = update(Dish).where(Dish.id == dish["id"]).values(price=dish["price"] + 1)
+    assert place_after_change(client, db, confirmation_id, change) == "PREVIEW_OUTDATED"
 
 
 def test_tracking_shows_each_stage(sign_up, db):
@@ -203,14 +208,8 @@ def test_restaurant_closing_after_preview_stops_the_order(sign_up, db):
     dish_id = next(row["id"] for row in load_rows("dishes.json") if row["restaurant_id"] == "R120")
     add(client, dish_id)
     confirmation_id = preview(client).json()["confirmation_id"]
-    set_open = update(Restaurant).where(Restaurant.id == "R120")
-    try:
-        db.execute(set_open.values(is_open=False))
-        db.commit()
-        assert error_code(place(client, confirmation_id)) == "RESTAURANT_CLOSED"
-    finally:
-        db.execute(set_open.values(is_open=True))
-        db.commit()
+    change = update(Restaurant).where(Restaurant.id == "R120").values(is_open=False)
+    assert place_after_change(client, db, confirmation_id, change) == "RESTAURANT_CLOSED"
 
 
 def test_exactly_2000_needs_one_confirmation(sign_up):

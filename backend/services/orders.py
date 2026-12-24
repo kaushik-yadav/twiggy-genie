@@ -2,21 +2,23 @@ import secrets
 from dataclasses import dataclass
 from datetime import timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.errors import TwiggyError
 from backend.models import Cart, Confirmation, Order, OrderItem, User, utc_now
 from backend.services.accounts import lock_profile
 from backend.services.carts import (
+    cancel_unused_confirmations,
     cart_eta,
     cart_total,
     empty_cart,
     find_cart_blocks,
     get_cart,
+    list_cart_warnings,
     raise_first_block,
+    save_price_limit,
 )
-from backend.services.policy import combine_limits, find_label_gaps
 from backend.services.simulator import CANCELLABLE_STAGES, stage_at
 
 CONFIRMATION_LIFETIME = timedelta(minutes=10)
@@ -47,12 +49,6 @@ def needs_second_confirmation(total: int) -> bool:
     return total > SECOND_CONFIRMATION_ABOVE
 
 
-def cancel_unused_confirmations(db: Session, user: User) -> None:
-    db.execute(
-        delete(Confirmation).where(Confirmation.user_id == user.id, Confirmation.used_at.is_(None))
-    )
-
-
 def create_confirmation(db: Session, user: User, cart: Cart, is_second_step: bool) -> Confirmation:
     """Issue a new id and cancel older unused ones, so only the latest preview counts."""
     cancel_unused_confirmations(db, user)
@@ -72,30 +68,33 @@ def create_confirmation(db: Session, user: User, cart: Cart, is_second_step: boo
 
 
 def list_warnings(user: User, cart: Cart, total: int) -> list[str]:
-    warnings = []
-    if user.budget is not None and total > user.budget:
-        warnings.append(f"The total of Rs {total} is above your usual budget of Rs {user.budget}.")
+    warnings = list_cart_warnings(user, cart)
     if needs_second_confirmation(total):
         warnings.append(
             f"The total is above Rs {SECOND_CONFIRMATION_ABOVE}, so you will be asked twice."
         )
-    return warnings + find_label_gaps(combine_limits(user, cart))
+    return warnings
 
 
 def preview_order(db: Session, user: User, max_total: int | None) -> Preview:
-    """Check the whole cart and issue a confirmation id for exactly this cart."""
+    """Check the whole cart and issue a confirmation id for exactly this cart.
+
+    A price limit stays on until a new one, an order or clear_cart replaces it.
+    """
+    if max_total is not None:
+        # Saved first, so it holds even if this preview fails for another reason.
+        save_price_limit(db, user, max_total)
     cart = get_cart(db, user, lock=True)
     lock_profile(db, user)
     if not cart.items:
         raise TwiggyError("CART_EMPTY", "Your cart is empty.", 409)
     raise_first_block(find_cart_blocks(cart, user))
     total = cart_total(cart)
-    if max_total is not None and total > max_total:
-        # An older preview must not get around the limit the user just stated.
-        cancel_unused_confirmations(db, user)
-        db.commit()
-        message = f"The total is Rs {total}, above the limit of Rs {max_total}."
-        raise TwiggyError("OVER_LIMIT", message, 409, {"total": total, "max_total": max_total})
+    if cart.max_total is not None and total > cart.max_total:
+        details = {"total": total, "max_total": cart.max_total}
+        message = f"The total is Rs {total}, above the user's limit of Rs {cart.max_total}. "
+        message += "Only if the user agrees to pay more, send their new limit as max_total."
+        raise TwiggyError("OVER_LIMIT", message, 409, details)
     confirmation = create_confirmation(db, user, cart, is_second_step=False)
     db.commit()
     return Preview(cart, confirmation, cart_eta(cart, user), list_warnings(user, cart, total))
@@ -113,6 +112,11 @@ def find_confirmation(db: Session, user: User, confirmation_id: str) -> Confirma
     if confirmation.used_at is not None:
         order_id = db.scalar(select(Order.id).where(Order.confirmation_id == confirmation.id))
         message = "This confirmation id was already used."
+        if order_id is None:
+            message = (
+                "This id was only the first of two confirmations and did not place an order. "
+                "Check track_order before trying again, so nothing is ordered twice."
+            )
         raise TwiggyError("CONFIRMATION_USED", message, 409, {"order_id": order_id})
     if confirmation.expires_at <= utc_now():
         message = "This confirmation id has expired. Call preview_order again."

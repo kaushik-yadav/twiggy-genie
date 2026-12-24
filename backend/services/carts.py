@@ -1,15 +1,33 @@
-from sqlalchemy import select
+import re
+
+from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from backend.errors import TwiggyError
 from backend.geo import travel_minutes
-from backend.models import Cart, CartItem, Dish, User
+from backend.models import Cart, CartItem, Confirmation, Dish, Restaurant, User
+from backend.services.accounts import DEMO_EMAILS
 from backend.services.allergens import normalise_allergens
-from backend.services.catalogue import distance_to_user, find_all_blocks
-from backend.services.policy import Block, combine_limits, normalise_diet
+from backend.services.catalogue import (
+    DishView,
+    SearchFilters,
+    SearchResult,
+    distance_to_user,
+    find_all_blocks,
+    get_menu,
+    search_restaurants,
+)
+from backend.services.policy import (
+    Block,
+    FoodLimits,
+    combine_limits,
+    find_label_gaps,
+    normalise_diet,
+)
 
 MAX_QUANTITY = 50
+MAX_CHAT_ALLERGENS = 50
 
 
 def get_cart(db: Session, user: User, lock: bool = False) -> Cart:
@@ -22,16 +40,70 @@ def get_cart(db: Session, user: User, lock: bool = False) -> Cart:
     return db.scalars(statement).one()
 
 
-def add_limits(cart: Cart, diet: str | None, allergens: list[str]) -> None:
+def save_price_limit(db: Session, user: User, max_total: int) -> None:
+    """Remember a price limit, and cancel any preview made before it was named."""
+    get_cart(db, user, lock=True).max_total = max_total
+    cancel_unused_confirmations(db, user)
+    db.commit()
+
+
+def cancel_unused_confirmations(db: Session, user: User) -> None:
+    db.execute(
+        delete(Confirmation).where(Confirmation.user_id == user.id, Confirmation.used_at.is_(None))
+    )
+
+
+def add_limits(cart: Cart, diets: list[str], allergens: list[str]) -> None:
     """Add limits named in chat to a locked cart."""
-    new_diets = [normalise_diet(diet)] if diet else []
+    new_diets = [normalise_diet(diet) for diet in diets]
     all_diets = sorted({*cart.extra_diets, *new_diets})
     all_allergens = sorted({*cart.extra_allergens, *normalise_allergens(allergens)})
+    if len(all_allergens) > MAX_CHAT_ALLERGENS:
+        message = "Too many allergies were named in chat. Call clear_cart to start over."
+        raise TwiggyError("TOO_MANY_ALLERGENS", message)
     if all_diets != cart.extra_diets or all_allergens != cart.extra_allergens:
         cart.extra_diets = all_diets
         cart.extra_allergens = all_allergens
         # A new version makes older previews invalid.
         cart.version += 1
+
+
+def save_limits(db: Session, user: User, diets: list[str], allergens: list[str]) -> None:
+    """Remember limits named in chat, so every later step enforces them."""
+    if diets or allergens:
+        add_limits(get_cart(db, user, lock=True), diets, allergens)
+        db.commit()
+
+
+def describes_the_user(result: SearchResult, filters: SearchFilters) -> bool:
+    """'Veg biryani' describes one dish, but 'vegetarian' or 'veg food' describes the user."""
+    says_vegetarian = re.search(r"(?<!non)(?<!non[\s-])vegetarian", filters.query.lower())
+    names_a_dish = result.meaning.menu_words or result.meaning.unknown_words
+    return bool(says_vegetarian or not names_a_dish)
+
+
+def search_and_save_limits(db: Session, user: User, filters: SearchFilters) -> SearchResult:
+    """Search, then keep the limits found in the filters and in the search text."""
+    result = search_restaurants(db, user, filters)
+    diets = [
+        diet
+        for diet in result.meaning.diets
+        if diet != "veg" or describes_the_user(result, filters)
+    ]
+    if filters.diet:
+        diets.append(filters.diet)
+    save_limits(db, user, diets, filters.exclude_allergens + result.avoided_foods)
+    if filters.max_price is not None:
+        get_cart(db, user, lock=True).searched_price = filters.max_price
+        db.commit()
+    return result
+
+
+def get_menu_and_save_limits(
+    db: Session, user: User, restaurant_id: str, diet: str | None, exclude_allergens: list[str]
+) -> tuple[Restaurant, list[DishView], FoodLimits]:
+    save_limits(db, user, [diet] if diet else [], exclude_allergens)
+    return get_menu(db, user, restaurant_id, diet, exclude_allergens)
 
 
 def cart_total(cart: Cart) -> int:
@@ -50,6 +122,25 @@ def find_cart_blocks(cart: Cart, user: User) -> list[Block]:
     for item in cart.items:
         blocks.extend(find_all_blocks(item.dish, user, limits))
     return blocks
+
+
+def is_over_budget(user: User, cart: Cart) -> bool:
+    return user.budget is not None and cart_total(cart) > user.budget
+
+
+def list_cart_warnings(user: User, cart: Cart) -> list[str]:
+    """Things the user should hear before ordering. They never block the order."""
+    total = cart_total(cart)
+    warnings = []
+    if is_over_budget(user, cart):
+        warnings.append(f"The total of Rs {total} is above your usual budget of Rs {user.budget}.")
+    # A limit for the whole order is enforced by the preview, so it needs no guess here.
+    if cart.max_total is None and cart.searched_price and total > cart.searched_price:
+        warnings.append(
+            f"The total of Rs {total} is above the Rs {cart.searched_price} limit used in the "
+            "search. If that limit was for the whole order, send it as max_total."
+        )
+    return warnings + find_label_gaps(combine_limits(user, cart))
 
 
 def raise_first_block(blocks: list[Block]) -> None:
@@ -78,14 +169,23 @@ def add_to_cart(
     """Add a dish only after every safety check passes."""
     if quantity < 1:
         raise TwiggyError("INVALID_QUANTITY", "Quantity must be at least 1.")
+    check_quantity(quantity)
     cart = get_cart(db, user, lock=True)
-    if diet or exclude_allergens:
-        add_limits(cart, diet, exclude_allergens)
-        # Saved at once, so the limits survive even if the dish is refused.
+    add_limits(cart, [diet] if diet else [], exclude_allergens)
+    try:
+        put_dish_in_cart(db, user, cart, dish_id, quantity, replace_cart)
+    except TwiggyError:
+        # The dish is refused, but the limits named with it must stay.
         db.commit()
-        cart = get_cart(db, user, lock=True)
-        # Added again, because another request may have cleared the cart in between.
-        add_limits(cart, diet, exclude_allergens)
+        raise
+    db.commit()
+    return cart
+
+
+def put_dish_in_cart(
+    db: Session, user: User, cart: Cart, dish_id: str, quantity: int, replace_cart: bool
+) -> None:
+    """Change a locked cart. Every check comes before the first change."""
     dish = db.get(Dish, dish_id.strip().upper())
     if dish is None:
         raise TwiggyError("DISH_NOT_FOUND", f"No dish has id {dish_id}.", 404)
@@ -107,12 +207,9 @@ def add_to_cart(
         check_quantity(existing.quantity + quantity)
         existing.quantity += quantity
     else:
-        check_quantity(quantity)
         cart.items.append(CartItem(dish_id=dish.id, dish=dish, quantity=quantity))
     cart.restaurant = dish.restaurant
     cart.version += 1
-    db.commit()
-    return cart
 
 
 def update_cart_item(db: Session, user: User, dish_id: str, quantity: int) -> Cart:
@@ -128,6 +225,8 @@ def update_cart_item(db: Session, user: User, dish_id: str, quantity: int) -> Ca
     if quantity == 0:
         cart.items.remove(item)
     else:
+        if quantity > item.quantity:
+            raise_first_block(find_all_blocks(item.dish, user, combine_limits(user, cart)))
         item.quantity = quantity
     cart.version += 1
     db.commit()
@@ -135,15 +234,25 @@ def update_cart_item(db: Session, user: User, dish_id: str, quantity: int) -> Ca
 
 
 def clear_cart(db: Session, user: User) -> Cart:
+    """Start over: empty the cart and forget every limit named in chat."""
     cart = get_cart(db, user, lock=True)
     empty_cart(cart)
+    cart.extra_allergens = []
     db.commit()
     return cart
 
 
+def reset_demo_cart(db: Session, user: User) -> None:
+    """Stop one visitor's cart and allergies from reaching the next one on a shared account."""
+    if user.email in DEMO_EMAILS:
+        clear_cart(db, user)
+
+
 def empty_cart(cart: Cart) -> None:
+    """Reset a cart after an order. Allergies stay, because forgetting one is dangerous."""
     cart.items.clear()
     cart.restaurant = None
     cart.extra_diets = []
-    cart.extra_allergens = []
+    cart.max_total = None
+    cart.searched_price = None
     cart.version += 1

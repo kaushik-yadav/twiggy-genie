@@ -12,7 +12,7 @@ Order food from any AI assistant over MCP, or from Twiggy's own chat, with safet
 | M2 Commerce API | Live | `backend/services/catalogue.py`, `carts.py`, `orders.py`, `simulator.py` | `tests/test_catalogue.py`, `test_search_words.py`, `test_cart.py`, `test_orders.py` |
 | M3 MCP server | Built | `backend/mcp_server.py`, `mcp_tools.py`, `backend/api/evaluation.py` | `tests/test_mcp.py`, `test_eval_token.py` |
 | M4 Genie agent | Planned | | |
-| M5 Guardrails in code | Rules live in the API, MCP next | `backend/services/policy.py` | `tests/test_policy.py` |
+| M5 Guardrails in code | Built | `backend/services/policy.py`, `carts.py`, `orders.py` | `tests/test_policy.py`, `test_ordering_tasks.py` |
 | M6 Evals | Planned | | |
 
 ## Run it locally
@@ -44,11 +44,11 @@ The tests rebuild and use only the database in `TEST_DATABASE_URL`.
 | `demo.veg@example.com` | `twiggy-demo-2026` | Vegetarian, peanut allergy, Rs 500 budget, Bengaluru |
 | `demo.nonveg@example.com` | `twiggy-demo-2026` | Non-vegetarian, Rs 800 budget, Mumbai |
 
-These accounts are shared, so their profiles cannot be changed and their carts may already have something in them. Signing up for your own is quicker to test with.
+These accounts are shared, so their profiles cannot be changed, and each login empties their cart. Signing up for your own is quicker to test with.
 
 ## Get a test token
 
-One request creates a fresh user with the profile you send, and returns a bearer token for `/mcp`. `allergens` and `budget` are optional. Test users are kept for at least 7 days.
+One request creates a fresh user with the profile you send, and returns a bearer token for `/mcp`. `diet` is `veg`, `jain`, `eggetarian` or `nonveg`. `city` is Bengaluru, Mumbai, Delhi, Hyderabad, Chennai or Pune. `allergens` and `budget` are optional. Test users are kept for at least 7 days.
 
 ```bash
 curl https://twiggy-genie-ten-pi.vercel.app/api/eval/token -H "Content-Type: application/json" \
@@ -58,7 +58,7 @@ curl https://twiggy-genie-ten-pi.vercel.app/api/eval/token -H "Content-Type: app
 
 ## Connect an MCP client
 
-The server is at `https://twiggy-genie-ten-pi.vercel.app/mcp` (Streamable HTTP). Every request needs a bearer token: use a test token from above, or create one for your own account:
+The server is at `https://twiggy-genie-ten-pi.vercel.app/mcp` (Streamable HTTP). Every request needs a bearer token: use a test token from above, or create one for your own account, which lasts 60 days:
 
 ```bash
 SITE=https://twiggy-genie-ten-pi.vercel.app
@@ -111,13 +111,16 @@ npx @modelcontextprotocol/inspector --cli https://twiggy-genie-ten-pi.vercel.app
   --transport http --header "Authorization: Bearer YOUR_TOKEN" --method tools/list
 ```
 
-Then ask for something like "order something spicy under 300 that arrives in 30 minutes".
+If a client reports an OAuth error, the token is wrong or expired.
+
+Then ask for something like "order something spicy under 300 that arrives in 30 minutes". Tested with Claude Code, MCP Inspector, `mcp-remote` and the official Python client, on both the old and new protocol versions.
 
 | Tool | What it does |
 |---|---|
 | `search_restaurants` | Finds dishes the user can safely eat, with filters |
 | `get_menu` | Shows one restaurant's dishes and why any are blocked |
 | `add_to_cart`, `update_cart_item`, `view_cart` | Manage the cart |
+| `clear_cart` | Starts over, and forgets limits named in chat |
 | `preview_order` | Checks the cart and returns a `confirmation_id` |
 | `place_order` | Orders, only with that id. Above Rs 2,000 it asks for a second confirmation |
 | `track_order`, `cancel_order` | Follow or cancel an order |

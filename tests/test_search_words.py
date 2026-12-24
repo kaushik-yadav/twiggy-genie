@@ -98,7 +98,7 @@ def test_wording_for_vegetarian(query):
 def test_ordinary_words_do_not_empty_the_results(query):
     meaning = read_query(query, VOCABULARY)
     assert meaning.menu_words == []
-    assert not meaning.names_something_unknown
+    assert not meaning.unknown_words
 
 
 @pytest.mark.parametrize("first", ["peanuts", "eggs", "soy", "wheat", "tree nuts"])
@@ -131,13 +131,13 @@ def test_two_avoided_foods_are_both_avoided(first, second, wording):
 
 
 def test_an_unknown_hindi_dish_finds_nothing():
-    assert read_query("something पिज़्ज़ा", VOCABULARY).names_something_unknown
+    assert read_query("something पिज़्ज़ा", VOCABULARY).unknown_words
 
 
 def test_only_unclear_intents_name_something_unknown():
     unclear = set()
     for text in INTENT_TEXTS:
         meaning = read_query(text, VOCABULARY)
-        if not meaning.menu_words and meaning.names_something_unknown:
+        if not meaning.menu_words and meaning.unknown_words:
             unclear.add(text)
     assert unclear == {"make it two", "order from Spice House 7, whatever they recommend"}

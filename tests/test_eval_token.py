@@ -54,6 +54,14 @@ def test_null_allergens_and_old_city_names_are_accepted(new_client, db):
     assert (user.allergens, user.address.city) == ([], "Chennai")
 
 
+def test_allergens_as_text_and_extra_fields_are_accepted(new_client, db):
+    token = request_token(new_client(), allergens="peanut", name="Test").json()["token"]
+    assert find_user(db, token).allergens == ["peanut"]
+    long_text = "peanut, tree nut, dairy, gluten, soy, egg, shellfish"
+    token = request_token(new_client(), allergens=long_text).json()["token"]
+    assert len(find_user(db, token).allergens) == 7
+
+
 def test_each_token_is_a_separate_user(new_client):
     first, second = (request_token(new_client()).json()["token"] for _ in range(2))
     add(use_token(new_client, first), VEG_DISH)
@@ -78,8 +86,10 @@ def test_the_token_cannot_open_account_settings(new_client):
         {"city": "London"},
         {"budget": 0},
         {"budget": -5},
-        {"allergens": "peanut"},
         {"allergies": ["peanut"]},
+        {"alergens": ["peanut"]},
+        {"exclude_allergens": ["peanut"]},
+        {"intolerances": ["peanut"]},
     ],
 )
 def test_bad_profiles_are_refused(new_client, changes):

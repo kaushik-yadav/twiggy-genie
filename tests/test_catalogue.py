@@ -111,7 +111,7 @@ def test_price_and_time_limits_include_the_exact_value(sign_up):
 def test_blocked_dishes_are_counted_not_listed(sign_up):
     result = search(sign_up(city="Chennai", allergens=["shellfish"]), query="prawn curry")
     assert result["restaurants"] == []
-    assert result["left_out"]["allergen_conflict"] > 0
+    assert result["left_out_dishes"]["allergen_conflict"] > 0
 
 
 def test_chinese_without_soy_has_no_match(sign_up):
@@ -163,9 +163,9 @@ def test_natural_wording(sign_up, city, query, expected_names):
 
 def test_words_without_effect_are_reported(sign_up):
     client = sign_up(city="Pune")
-    assert "biryani" in search(client, query="paneer biryani")["ignored_words"]
+    assert "'biryani'" in search(client, query="paneer biryani")["note"]
     described = search(client, query="something spicy")
-    assert described["ignored_words"] == ["something", "spicy"]
+    assert "min_spice" in described["note"]
     assert described["restaurants"]
 
 
@@ -249,7 +249,11 @@ def test_menu_delivery_time_includes_travel(sign_up):
 def test_empty_results_explain_themselves(sign_up):
     result = search(sign_up(city="Mumbai", diet="veg"), query="chicken biryani", max_price=100)
     assert result["restaurants"] == []
-    assert result["left_out"]["diet_conflict"] == result["left_out"]["over_max_price"] > 0
+    assert (
+        result["left_out_dishes"]["diet_conflict"]
+        == result["left_out_dishes"]["over_max_price"]
+        > 0
+    )
     assert "Desserts" not in result["cuisines_in_city"]
 
 

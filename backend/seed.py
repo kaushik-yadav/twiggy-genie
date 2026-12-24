@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
 
 from backend.database import SessionLocal, engine
@@ -38,9 +38,17 @@ def add_demo_users(db) -> None:
         create_user(db, email, DEMO_PASSWORD, "Demo User", profile, address)
 
 
+def add_new_columns() -> None:
+    """Add columns that were introduced after the live tables were created."""
+    with engine.begin() as connection:
+        for column in ("max_total", "searched_price"):
+            connection.execute(text(f"alter table carts add column if not exists {column} integer"))
+
+
 def seed() -> None:
     """Create missing tables and load the dataset. Safe to run again."""
     Base.metadata.create_all(engine)
+    add_new_columns()
     restaurants = load_rows("restaurants.json")
     dishes = load_rows("dishes.json")
     with SessionLocal() as db:

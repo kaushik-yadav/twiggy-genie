@@ -47,12 +47,13 @@ def pytest_configure(config):
 
     fingerprint = setup_fingerprint()
     with engine.begin() as connection:
+        # Test runs started side by side wait here, so only the first one rebuilds.
+        connection.execute(text("select pg_advisory_xact_lock(1)"))
         connection.execute(text("create table if not exists test_setup (fingerprint text)"))
         stored = connection.scalar(text("select fingerprint from test_setup"))
-    if stored != fingerprint:
-        Base.metadata.drop_all(engine)
-        seed()
-        with engine.begin() as connection:
+        if stored != fingerprint:
+            Base.metadata.drop_all(engine)
+            seed()
             connection.execute(text("delete from test_setup"))
             connection.execute(
                 text("insert into test_setup values (:value)"), {"value": fingerprint}

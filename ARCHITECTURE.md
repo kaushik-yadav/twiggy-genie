@@ -35,6 +35,7 @@ flowchart LR
 | `backend/services/negation.py` | Finds the food a search wants to avoid, such as "egg free" or "paneer nahi" |
 | `backend/services/words.py` | Splits text in any script into words, and makes plurals singular |
 | `backend/services/catalogue.py` | Search, menus, delivery time, and the one safety check used everywhere |
+| `backend/services/search_notes.py` | Tells the assistant which parts of a search had no effect |
 | `backend/services/carts.py` | Cart changes, and limits named in chat |
 | `backend/services/orders.py` | Preview, confirmation, placing, cancelling |
 | `backend/services/simulator.py` | Order stage worked out from the clock |
@@ -42,7 +43,7 @@ flowchart LR
 | `backend/services/rate_limit.py` | Counts attempts in the database, so limits hold across servers |
 | `backend/api/` | REST routes, no rules of their own |
 | `backend/mcp_server.py` | Bearer login, argument checks and error format for `/mcp` |
-| `backend/mcp_tools.py` | The MCP tools: a typed input, a typed output and one service call each |
+| `backend/mcp_tools.py` | The MCP tools: a typed input, a typed output and a service call each |
 | `backend/views.py` | What callers may see. Restaurant descriptions are left out here |
 
 ## Data model
@@ -79,6 +80,8 @@ erDiagram
         int version "goes up on every change"
         list extra_diets "named in chat"
         list extra_allergens "named in chat"
+        int max_total "named in chat"
+        int searched_price "only warns"
     }
     confirmations {
         string id "random"
@@ -132,14 +135,20 @@ The confirmation lives in code because a prompt can be talked out of a rule and 
 | Restaurant descriptions are never returned | Eight contain hidden instructions. Leaving the text out also stops wording we have not seen |
 | No endpoint accepts a delivery address with an order | It always comes from the profile, so injected text cannot redirect an order |
 | Blocked dishes are shown in menus with a reason | An assistant can explain a refusal instead of guessing |
-| Limits named in chat ("no peanuts", "I'm Jain today") add to the profile, never remove | A mistake can only make the result safer. Adding a dish saves them on the cart until the order is placed or the cart is cleared. A search applies them without saving, because a GET should not change anything |
+| Limits named in chat ("no peanuts", "I'm Jain today") add to the profile and never loosen it | A mistake can only make the result safer. Adding a dish saves them on the cart. Diets end with the order; allergies stay until the cart is cleared, because forgetting one is dangerous. A search or menu over MCP saves them too, so an assistant that forgets to repeat them is still held to them. "Vegetarian" is saved as the user's diet. "Veg" next to other words is not, because "veg biryani" describes one dish, so assistants are told to send `diet`. A REST search does not, because a GET should not change anything |
+| `update_cart_item` and `clear_cart` exist besides the 8 required tools | "Make it two" needs a way to set a quantity, and a user who takes back "vegan today" needs a way to start over |
+| A price limit named in chat stays on until the user names another, the order is placed or the cart is cleared | An assistant cannot get past "under Rs 300" by leaving the limit out of the next preview. The profile budget and a dish price used in a search only warn, in the cart and in the preview |
+| Going over the profile budget does not ask twice | The brief sets the second confirmation at Rs 2,000. The budget is a usual amount, not a limit, and the preview already warns |
+| The eval endpoint ignores unknown fields, unlike every other input | One extra field from a test script would otherwise fail every test. A misspelled `allergies` is still refused |
+| A misspelled allergy avoids every allergen it could mean, and keeps the word itself | A wrong guess can then only make the result safer. "almon" is as close to salmon as to almond |
 | Allergen words we do not know, and "vegan", are kept and flagged | Dropping them silently would look safe when it is not |
-| Food named after "no" in a search is avoided, and unclear wording avoids more | Leaving out one dish too many is safer than showing one the user cannot eat |
+| Food named after "no" in a search is avoided, and unclear wording avoids more | Leaving out one dish too many is safer than showing one the user cannot eat. The search note says what was read, so a mistake is visible |
 | MCP uses the SDK's low-level server, not its decorators | The decorators ignore unknown arguments, so a misspelled `allergies` would be dropped. This way REST and MCP share the same input models and errors |
 | `/mcp` keeps no session | Any server can answer any request, which serverless hosting needs. The cart lives in the database |
 | Bearer tokens instead of OAuth | The brief asks for a bearer token per user. A real launch would add OAuth sign-in |
 | Unknown request fields are refused | A misspelled `allergies` would otherwise be ignored silently |
 | 1,000 failed logins an hour lock an account, wherever they come from | A low limit would let a stranger lock out a real user. Successful logins do not count |
+| Logging in to a demo account empties its cart | Allergies named in chat stay on, so one visitor's could block dishes for the next |
 | Demo profiles are read-only, and their tokens cannot be revoked or used up | Their password is public, so one visitor could otherwise break them for the next |
 | Very common passwords are refused | They are the first guesses of any attacker |
 | Search reads simple phrases, but assistants are told to use the filters | The wording rules are a safety net for text a model passes on unchanged, not a language parser to grow |
@@ -151,5 +160,5 @@ The confirmation lives in code because a prompt can be talked out of a rule and 
 | Tracking runs on a sped-up five-minute clock | A real 40-minute delivery cannot be shown in a demo. Every order response says so |
 | Order stage is computed from the clock | Serverless hosting has no background worker, and this cannot fall behind |
 | Automated tests get their own users from `POST /api/eval/token` | Each has no password, so it only works through its token. They are deleted after 7 days when a new one is made, and one address can create 300 an hour |
-| Tables are created by the seed script, without migrations | Enough for a five-day build. A real product would use Alembic |
+| Tables and new columns are created by the seed script, without migrations | Enough for a five-day build. A real product would use Alembic |
 | Neon, not Supabase | Supabase pauses quiet free projects, which would break the live link |

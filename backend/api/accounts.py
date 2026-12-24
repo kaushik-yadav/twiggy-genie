@@ -13,7 +13,7 @@ from backend.schemas import (
     TokenInfo,
     TokenInput,
 )
-from backend.services import accounts
+from backend.services import accounts, carts
 
 router = APIRouter(prefix="/api", tags=["accounts"])
 
@@ -43,6 +43,7 @@ def signup(body: SignupInput, request: Request, response: Response, db: Database
 @router.post("/auth/login")
 def login(body: LoginInput, request: Request, response: Response, db: Database) -> ProfileOutput:
     user = accounts.log_in(db, client_ip(request), body.email.lower(), body.password)
+    carts.reset_demo_cart(db, user)
     start_session(db, response, user)
     return user
 

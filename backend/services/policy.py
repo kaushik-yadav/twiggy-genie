@@ -12,6 +12,7 @@ PROFILE_DIETS = ("veg", "jain", "eggetarian", "nonveg")
 DIET_ALIASES = {
     "veg": "veg",
     "vegetarian": "veg",
+    "pureveg": "veg",
     "jain": "jain",
     "eggetarian": "eggetarian",
     "eggitarian": "eggetarian",
@@ -91,6 +92,8 @@ def contains_allergen(dish: Dish, allergen: str) -> bool:
     """Check the label, then the dish name, which catches cases like fish in 'Fish Fry'."""
     if allergen in dish.allergens:
         return True
+    if allergen == "meat":
+        return dish.veg_type == "nonveg"
     words_in_name = split_words(dish.name)
     allergen_words = split_words(allergen.replace("_", " "))
     # An emoji has no words to compare, and must not match every dish.

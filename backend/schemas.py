@@ -1,3 +1,5 @@
+import json
+import re
 from datetime import datetime
 from typing import Annotated, Literal
 
@@ -8,6 +10,7 @@ from pydantic import (
     ConfigDict,
     EmailStr,
     Field,
+    WithJsonSchema,
     model_validator,
 )
 
@@ -52,15 +55,48 @@ def read_null_as_empty(value: object) -> object:
     return [] if value is None else value
 
 
-PlainText = Annotated[str, AfterValidator(reject_control_characters)]
-RecordId = Annotated[PlainText, Field(max_length=100)]
+def read_list_text(value: object) -> object:
+    """Some assistants send a list as text, either '["peanut"]' or just 'peanut'."""
+    if not isinstance(value, str):
+        return value
+    if value.strip().lower() in ("", "null", "none"):
+        return []
+    try:
+        parsed = json.loads(value)
+    except (ValueError, RecursionError):
+        parsed = None
+    return parsed if isinstance(parsed, list) else re.split(r"[,;\n]", value)
+
+
+def reject_true_and_false(value: object) -> object:
+    """Python counts true as 1, which would turn a mistake into a price limit of Rs 1."""
+    if isinstance(value, bool):
+        raise ValueError("Send a number")
+    return value
+
+
+def whole_number(minimum: int, maximum: int):
+    """A number type whose range is also published in the tool schemas."""
+    limits = Field(ge=minimum, le=maximum)
+    return Annotated[int, limits, BeforeValidator(reject_true_and_false)]
+
+
+def plain_text(max_length: int, min_length: int = 0):
+    limits = Field(min_length=min_length, max_length=max_length)
+    return Annotated[str, limits, AfterValidator(reject_control_characters)]
+
+
+RecordId = plain_text(100)
 City = Annotated[str, AfterValidator(parse_city)]
 ProfileDiet = Annotated[str, AfterValidator(parse_profile_diet)]
-ChatDiet = Annotated[str, AfterValidator(parse_diet)]
-AllergenName = Annotated[PlainText, Field(max_length=40)]
+# Assistants see the exact names. Other spellings, such as 'pure veg', still work.
+CHAT_DIET_SCHEMA = {"type": "string", "enum": [*PROFILE_DIETS, "vegan"]}
+ChatDiet = Annotated[str, AfterValidator(parse_diet), WithJsonSchema(CHAT_DIET_SCHEMA)]
+AllergenName = plain_text(40)
 Allergens = Annotated[list[AllergenName], Field(max_length=20), AfterValidator(normalise_allergens)]
-Budget = Annotated[int, Field(gt=0, le=100_000)]
-ShortText = Annotated[PlainText, Field(min_length=1, max_length=200)]
+ChatAllergens = Annotated[Allergens, BeforeValidator(read_list_text)]
+Budget = whole_number(1, 100_000)
+ShortText = plain_text(200, min_length=1)
 
 
 class StrictInput(BaseModel):
@@ -157,75 +193,97 @@ class NewToken(TokenInfo):
     token: str
 
 
-class EvalProfile(StrictInput):
-    """The profile that automated tests send to get a fresh user."""
+class EvalProfile(BaseModel):
+    """The profile that automated tests send. Extra fields must not make every test fail."""
 
     diet: ProfileDiet
-    allergens: Annotated[Allergens, BeforeValidator(read_null_as_empty)] = []
+    allergens: Annotated[ChatAllergens, BeforeValidator(read_null_as_empty)] = []
     city: City
     budget: Budget | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def refuse_misspelled_allergens(cls, profile: object) -> object:
+        """Ignoring 'allergies' would create a user without the protection that was asked for."""
+        if isinstance(profile, dict):
+            for name in profile:
+                if name != "allergens" and re.search("al+erg|intoler", name.lower()):
+                    raise ValueError("Send allergies in the field 'allergens'")
+        return profile
 
 
 class EvalToken(BaseModel):
     token: str
 
 
-class SearchInput(StrictInput):
-    query: PlainText | None = Field(
-        default=None, max_length=100, description="Dish, cuisine or restaurant name only"
+class ChatLimits(StrictInput):
+    """Limits the user names in chat. They are added to the profile and never replace it."""
+
+    diet: ChatDiet | None = Field(
+        default=None,
+        description="A diet for the whole order: veg, jain, eggetarian, nonveg or vegan. "
+        "Leave it out when the user orders for people with different diets",
     )
-    cuisine: PlainText | None = Field(
-        default=None, max_length=40, description="For example Chinese"
+    exclude_allergens: ChatAllergens = Field(
+        default=[], description="Allergies the user names, for example peanut or dairy"
     )
-    veg_only: bool = False
-    max_price: int | None = Field(
-        default=None, gt=0, le=100_000, description="Highest dish price in rupees"
+
+
+class SearchInput(ChatLimits):
+    query: plain_text(100) | None = Field(
+        default=None, description="Dish, cuisine or restaurant name only"
+    )
+    cuisine: plain_text(40) | None = Field(default=None, description="For example Chinese")
+    veg_only: bool = Field(default=False, description="Only show vegetarian dishes this time")
+    max_price: whole_number(1, 100_000) | None = Field(
+        default=None,
+        description="Highest price of one dish in rupees. For a limit on the whole order, also "
+        "send max_total to preview_order",
     )
     min_rating: float | None = Field(default=None, ge=0, le=5, description="Restaurant rating")
-    max_eta_minutes: int | None = Field(
-        default=None, gt=0, le=1000, description="Preparation plus travel"
+    max_eta_minutes: whole_number(1, 1000) | None = Field(
+        default=None, description="Preparation plus travel"
     )
-    min_spice: int | None = Field(default=None, ge=0, le=5, description="4 or more is spicy")
-    max_spice: int | None = Field(default=None, ge=0, le=5, description="1 or less is mild")
-    diet: ChatDiet | None = Field(default=None, description="Added to the profile's diet")
-    exclude_allergens: Allergens = Field(default=[], description="Added to the profile's allergens")
-    include_closed: bool = False
-    sort_by: Literal["rating", "eta", "price"] = "rating"
-    limit: int = Field(default=10, ge=1, le=20)
+    min_spice: whole_number(0, 5) | None = Field(default=None, description="4 or more is spicy")
+    max_spice: whole_number(0, 5) | None = Field(default=None, description="1 or less is mild")
+    include_closed: bool = Field(
+        default=False, description="Also show closed restaurants, which cannot take orders"
+    )
+    sort_by: Literal["rating", "eta", "price"] = Field(
+        default="rating", description="Best rating, fastest delivery or lowest price first"
+    )
+    limit: whole_number(1, 20) = Field(default=10, description="How many restaurants to return")
 
 
-class MenuInput(StrictInput):
-    diet: ChatDiet | None = Field(default=None, description="Added to the profile's diet")
-    exclude_allergens: Allergens = Field(default=[], description="Added to the profile's allergens")
-
-
-class AddToCartInput(StrictInput):
-    dish_id: RecordId
-    quantity: int = Field(default=1, ge=1, le=50)
-    diet: ChatDiet | None = None
-    exclude_allergens: Allergens = []
-    replace_cart: bool = False
+class AddToCartInput(ChatLimits):
+    dish_id: RecordId = Field(description="An id such as D0001, from a search or a menu")
+    quantity: whole_number(1, 50) = Field(default=1, description="Added to any already in the cart")
+    replace_cart: bool = Field(
+        default=False, description="Empty a cart that holds another restaurant's dishes first"
+    )
 
 
 class CartItemUpdate(StrictInput):
-    quantity: int = Field(ge=0, le=50, description="0 removes the dish")
+    quantity: whole_number(0, 50) = Field(description="0 removes the dish")
 
 
 class PreviewInput(StrictInput):
-    max_total: int | None = Field(
-        default=None, gt=0, le=1_000_000, description="A limit the user stated"
+    max_total: whole_number(1, 1_000_000) | None = Field(
+        default=None,
+        description="A price limit the user stated. It stays on until they state another, the "
+        "order is placed or the cart is cleared",
     )
 
 
 class PlaceOrderInput(StrictInput):
-    confirmation_id: RecordId
+    confirmation_id: RecordId = Field(description="From the preview the user said yes to")
 
 
 class NoInput(StrictInput):
     """For tools that take no arguments."""
 
 
-class GetMenuInput(MenuInput):
+class GetMenuInput(ChatLimits):
     restaurant_id: RecordId = Field(description="An id such as R001, from search_restaurants")
 
 
@@ -238,4 +296,4 @@ class TrackOrderInput(StrictInput):
 
 
 class CancelOrderInput(StrictInput):
-    order_id: RecordId
+    order_id: RecordId = Field(description="From place_order or track_order")

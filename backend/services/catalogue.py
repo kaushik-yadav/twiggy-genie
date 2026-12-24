@@ -1,3 +1,4 @@
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 
@@ -7,6 +8,11 @@ from sqlalchemy.orm import Session, contains_eager
 from backend.errors import TwiggyError
 from backend.geo import distance_km, travel_minutes
 from backend.models import Address, Cart, Dish, Restaurant, User
+from backend.services.allergens import (
+    WORDS_BY_ALLERGEN,
+    find_missed_allergies,
+    normalise_allergens,
+)
 from backend.services.policy import Block, FoodLimits, combine_limits, find_food_blocks
 from backend.services.search_words import (
     DESCRIPTIVE_WORDS,
@@ -17,6 +23,13 @@ from backend.services.search_words import (
     read_query,
 )
 from backend.services.words import split_words
+
+# Words about how many people or portions. They are never part of a dish name.
+SERVING_WORDS = set(
+    "one two three four five six seven eight nine ten eleven twelve dozen couple half full plate "
+    "plates portion portions serving servings office team party family kid kids guest guests "
+    "everyone friend friends bhai medium".split()
+)
 
 
 @dataclass
@@ -66,9 +79,16 @@ class SearchResult:
     total_restaurants: int
     limits: FoodLimits
     # How many dishes matched the query but were left out, for each reason.
-    left_out: dict[str, int]
+    left_out_dishes: dict[str, int]
     closed_restaurants: list[str]
+    # What the search text was understood to mean.
+    meaning: QueryMeaning
+    # Foods to avoid from the search text, without words that could never block a dish.
+    avoided_foods: list[str]
+    # Words in the search text that had no effect.
     ignored_words: list[str]
+    # Ignored words that may name a dish we do not have.
+    unmatched_words: list[str]
     similar_restaurant_names: list[str]
     cuisines_in_city: list[str]
 
@@ -142,7 +162,7 @@ def match_query(dishes: list[Dish], query: str, meaning: QueryMeaning) -> list[D
             dish for dish in dishes if has_all_words(dish.restaurant.cuisine, meaning.menu_words)
         ]
         return by_name or by_cuisine
-    if meaning.is_empty or meaning.names_something_unknown:
+    if meaning.is_empty or meaning.unknown_words:
         return []
     return dishes
 
@@ -151,13 +171,14 @@ def reasons_to_leave_out(view: DishView, filters: SearchFilters) -> list[str]:
     """Check one dish against every filter and safety rule."""
     dish = view.dish
     restaurant = dish.restaurant
+    if filters.cuisine and not is_cuisine(restaurant, filters.cuisine):
+        # The only reason that matters, so the other counts describe the wanted cuisine.
+        return ["other_cuisine"]
     reasons = []
     for block in view.blocks:
         is_wanted_anyway = block.code == "RESTAURANT_CLOSED" and filters.include_closed
         if not is_wanted_anyway:
             reasons.append(block.code.lower())
-    if filters.cuisine and not is_cuisine(restaurant, filters.cuisine):
-        reasons.append("other_cuisine")
     if filters.veg_only and dish.veg_type != "veg":
         reasons.append("not_veg")
     if filters.max_price is not None and dish.price > filters.max_price:
@@ -201,16 +222,37 @@ def sort_results(results: list[RestaurantResult], sort_by: str) -> None:
         result.matches.sort(key=dish_keys[sort_by])
 
 
+def tidy_query(query: str) -> str:
+    """Remove words that would be mistaken for a dish, and correct the words for an allergy."""
+    text = re.sub(r"\banaphyla\w+", "allergic", query.lower())
+    # Reads 'alergic', 'allegic' and 'allregic' as allergic.
+    text = re.sub(r"\bal+[er]+g", "allerg", text)
+    return re.sub(r"\w+", lambda word: "" if word[0] in SERVING_WORDS else word[0], text)
+
+
+def drop_restaurant_names(words: list[str], query: str, matching: list[Dish]) -> list[str]:
+    """Leave out words that belong to the name of a restaurant that was found."""
+    found_names = {
+        dish.restaurant.name for dish in matching if names_restaurant(query, dish.restaurant)
+    }
+    name_words = split_words(" ".join(found_names))
+    return [word for word in words if word not in name_words]
+
+
 def search_restaurants(db: Session, user: User, filters: SearchFilters) -> SearchResult:
     """Find restaurants in the user's city with dishes this user can safely order."""
     dishes = load_city_dishes(db, user.address.city)
+    vocabulary = menu_vocabulary(dishes)
     matching_dishes, meaning = dishes, QueryMeaning()
-    if filters.query and filters.query.strip():
-        meaning = read_query(filters.query, menu_vocabulary(dishes))
-        matching_dishes = match_query(dishes, filters.query, meaning)
+    query = filters.query or ""
+    if query.strip():
+        meaning = read_query(tidy_query(query), vocabulary)
+        matching_dishes = match_query(dishes, query, meaning)
+    avoided = normalise_allergens(meaning.avoid)
+    avoided += find_missed_allergies(tidy_query(query), avoided, meaning.menu_words)
 
     diets = meaning.diets + ([filters.diet] if filters.diet else [])
-    allergens = meaning.avoid + filters.exclude_allergens
+    allergens = avoided + filters.exclude_allergens
     limits = combine_limits(user, db.get(Cart, user.id), diets, allergens)
     allowed, left_out, closed_names = [], Counter(), set()
     for dish in matching_dishes:
@@ -219,24 +261,27 @@ def search_restaurants(db: Session, user: User, filters: SearchFilters) -> Searc
         left_out.update(set(reasons))
         if not reasons:
             allowed.append(view)
-        if not dish.restaurant.is_open:
+        if not dish.restaurant.is_open and "other_cuisine" not in reasons:
             closed_names.add(dish.restaurant.name)
 
     results = group_by_restaurant(allowed, user.address)
     sort_results(results, filters.sort_by)
 
     similar_names = []
-    if filters.query and not matching_dishes:
+    if query and not matching_dishes:
         restaurant_names = {dish.restaurant.name for dish in dishes}
-        similar_names = find_similar_names(sorted(restaurant_names), filters.query)
+        similar_names = find_similar_names(sorted(restaurant_names), query)
 
     return SearchResult(
         restaurants=results[: filters.limit],
         total_restaurants=len(results),
         limits=limits,
-        left_out=dict(left_out),
+        left_out_dishes=dict(left_out),
         closed_restaurants=sorted(closed_names),
-        ignored_words=meaning.ignored,
+        meaning=meaning,
+        avoided_foods=[food for food in avoided if food in WORDS_BY_ALLERGEN or food in vocabulary],
+        ignored_words=drop_restaurant_names(meaning.ignored, query, matching_dishes),
+        unmatched_words=drop_restaurant_names(meaning.unknown_words, query, matching_dishes),
         similar_restaurant_names=similar_names,
         cuisines_in_city=sorted({dish.restaurant.cuisine for dish in dishes}),
     )
