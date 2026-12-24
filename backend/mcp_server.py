@@ -1,22 +1,136 @@
-from mcp.server import MCPServer
+import json
+import logging
+
+from anyio.to_thread import run_sync
+from mcp.server.auth.middleware.auth_context import get_access_token
+from mcp.server.auth.provider import AccessToken, TokenVerifier
+from mcp.server.auth.settings import AuthSettings
+from mcp.server.context import ServerRequestContext
+from mcp.server.lowlevel import Server
 from mcp.server.transport_security import TransportSecuritySettings
-from pydantic import BaseModel
+from mcp.types import (
+    CallToolRequestParams,
+    CallToolResult,
+    ListToolsResult,
+    PaginatedRequestParams,
+    TextContent,
+    Tool,
+)
+from pydantic import ValidationError
+from starlette.middleware.cors import CORSMiddleware
 
-mcp_server = MCPServer("Twiggy", instructions="Order food from Twiggy.")
+from backend.database import SessionLocal
+from backend.errors import TwiggyError, error_body, invalid_input_body
+from backend.mcp_tools import TOOLS
+from backend.models import User
+from backend.services.accounts import find_user_by_token
+
+INVALID_CALL = (
+    "Some arguments are invalid, so nothing was done or saved. "
+    "Send the call again, with every allergy or diet it had."
+)
+
+logger = logging.getLogger(__name__)
+
+SITE_URL = "https://twiggy-genie-ten-pi.vercel.app"
+INSTRUCTIONS = """Order food from Twiggy for the signed-in user.
+
+1. Find dishes with search_restaurants, then add them with add_to_cart.
+2. Call preview_order, show the result to the user, and ask if they want to order.
+3. Call place_order only after the user says yes to that preview.
+
+The user's saved diet and allergies always apply and cannot be switched off. When the user names \
+another allergy or diet, send it in exclude_allergens or diet. If nothing suitable is found, say \
+so and offer an alternative instead of swapping silently."""
 
 
-class PingResult(BaseModel):
-    message: str
+def find_access(token: str) -> AccessToken | None:
+    with SessionLocal() as db:
+        user = find_user_by_token(db, token.strip(), ("mcp",))
+    if user is None:
+        return None
+    return AccessToken(token=token, client_id=user.id, subject=user.id, scopes=[])
 
 
-@mcp_server.tool()
-def ping() -> PingResult:
-    """Check that the server is reachable."""
-    return PingResult(message="pong")
+class TwiggyTokenVerifier(TokenVerifier):
+    """Accept only Twiggy MCP tokens. The SDK answers 401 to anything else."""
+
+    async def verify_token(self, token: str) -> AccessToken | None:
+        return await run_sync(find_access, token)
+
+
+def error_result(body: dict) -> CallToolResult:
+    # Text only: some clients check structured content against the success schema.
+    text = json.dumps(body, ensure_ascii=False)
+    return CallToolResult(content=[TextContent(type="text", text=text)], is_error=True)
+
+
+def run_tool(user_id: str, name: str, arguments: dict) -> CallToolResult:
+    """Check the arguments, run one tool for one user, and turn failures into readable errors."""
+    tool = TOOLS.get(name)
+    if tool is None:
+        return error_result(error_body("UNKNOWN_TOOL", "There is no such tool.", {}))
+    # Many assistants send null or an empty text for arguments they do not use.
+    given = {key: value for key, value in arguments.items() if value not in (None, "")}
+    try:
+        body = tool.input_model.model_validate(given)
+        with SessionLocal() as db:
+            user = db.get(User, user_id)
+            if user is None:
+                raise TwiggyError("INVALID_TOKEN", "This token is invalid or expired.", 401)
+            output = tool.run(db, user, body)
+    except ValidationError as error:
+        return error_result(invalid_input_body(error.errors(), INVALID_CALL))
+    except TwiggyError as error:
+        return error_result(error_body(error.code, error.message, error.details))
+    except Exception:
+        logger.exception("Tool %s failed", name)
+        return error_result(error_body("SERVER_ERROR", "Something went wrong.", {}))
+    text = TextContent(type="text", text=output.model_dump_json())
+    return CallToolResult(content=[text], structured_content=output.model_dump(mode="json"))
+
+
+async def call_tool(context: ServerRequestContext, params: CallToolRequestParams) -> CallToolResult:
+    """Run the tool on a worker thread, because the database calls block."""
+    user_id = get_access_token().subject
+    return await run_sync(run_tool, user_id, params.name, params.arguments or {})
+
+
+async def list_tools(
+    context: ServerRequestContext, params: PaginatedRequestParams | None
+) -> ListToolsResult:
+    tools = [
+        Tool(
+            name=name,
+            description=tool.description,
+            input_schema=tool.input_model.model_json_schema(),
+            output_schema=tool.output_model.model_json_schema(mode="serialization"),
+            annotations=tool.annotations,
+        )
+        for name, tool in TOOLS.items()
+    ]
+    return ListToolsResult(tools=tools)
+
+
+mcp_server = Server(
+    "Twiggy",
+    version="1.0.0",
+    instructions=INSTRUCTIONS,
+    on_list_tools=list_tools,
+    on_call_tool=call_tool,
+)
 
 
 def build_mcp_app():
-    """Build the stateless HTTP app that serves /mcp."""
-    # The SDK only allows localhost by default, which would reject every request on Vercel.
-    security = TransportSecuritySettings(enable_dns_rebinding_protection=False)
-    return mcp_server.streamable_http_app(stateless_http=True, transport_security=security)
+    """Build the stateless HTTP app that serves /mcp and requires a bearer token."""
+    app = mcp_server.streamable_http_app(
+        stateless_http=True,
+        json_response=True,
+        # The SDK only allows localhost by default, which would reject every request on Vercel.
+        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+        # Users copy their token from Twiggy, so there is no OAuth server to advertise.
+        auth=AuthSettings(issuer_url=SITE_URL, resource_server_url=None),
+        token_verifier=TwiggyTokenVerifier(),
+    )
+    # Lets MCP clients that run in a browser connect. Only the bearer token gives access.
+    return CORSMiddleware(app, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])

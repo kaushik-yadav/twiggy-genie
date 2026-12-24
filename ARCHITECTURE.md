@@ -21,7 +21,7 @@ flowchart LR
 | Accounts, profile, tokens | Built |
 | Search, menus, delivery time | Built |
 | Cart, confirmation, orders, simulator | Built |
-| MCP tools and eval token | Next. `/mcp` is live with a test tool only |
+| MCP tools and eval token | Built |
 | Genie agent and web app | Planned |
 | Evals | Planned |
 
@@ -41,6 +41,8 @@ flowchart LR
 | `backend/services/accounts.py` | Users, passwords, tokens, login limits |
 | `backend/services/rate_limit.py` | Counts attempts in the database, so limits hold across servers |
 | `backend/api/` | REST routes, no rules of their own |
+| `backend/mcp_server.py` | Bearer login, argument checks and error format for `/mcp` |
+| `backend/mcp_tools.py` | The MCP tools: a typed input, a typed output and one service call each |
 | `backend/views.py` | What callers may see. Restaurant descriptions are left out here |
 
 ## Data model
@@ -115,6 +117,13 @@ The confirmation lives in code because a prompt can be talked out of a rule and 
 
 **Known limit:** the server cannot prove that a person said yes inside another company's assistant.
 
+## How an MCP call is handled
+
+1. The SDK asks `TwiggyTokenVerifier` who owns the bearer token. No valid token means a 401 before any tool runs.
+2. `run_tool` checks the arguments against the same input models as REST, so limits on length and range are written once.
+3. It loads the user from the token and calls one service function. No tool accepts a user id, city or address.
+4. Rule violations come back as a tool error with a code and a message, so an assistant can explain them.
+
 ## Decisions and trade-offs
 
 | Decision | Reason |
@@ -126,6 +135,9 @@ The confirmation lives in code because a prompt can be talked out of a rule and 
 | Limits named in chat ("no peanuts", "I'm Jain today") add to the profile, never remove | A mistake can only make the result safer. Adding a dish saves them on the cart until the order is placed or the cart is cleared. A search applies them without saving, because a GET should not change anything |
 | Allergen words we do not know, and "vegan", are kept and flagged | Dropping them silently would look safe when it is not |
 | Food named after "no" in a search is avoided, and unclear wording avoids more | Leaving out one dish too many is safer than showing one the user cannot eat |
+| MCP uses the SDK's low-level server, not its decorators | The decorators ignore unknown arguments, so a misspelled `allergies` would be dropped. This way REST and MCP share the same input models and errors |
+| `/mcp` keeps no session | Any server can answer any request, which serverless hosting needs. The cart lives in the database |
+| Bearer tokens instead of OAuth | The brief asks for a bearer token per user. A real launch would add OAuth sign-in |
 | Unknown request fields are refused | A misspelled `allergies` would otherwise be ignored silently |
 | 1,000 failed logins an hour lock an account, wherever they come from | A low limit would let a stranger lock out a real user. Successful logins do not count |
 | Demo profiles are read-only, and their tokens cannot be revoked or used up | Their password is public, so one visitor could otherwise break them for the next |

@@ -3,9 +3,10 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
+from starlette.exceptions import HTTPException
 
 from backend.api import accounts, carts, catalogue, evaluation, orders
-from backend.errors import TwiggyError
+from backend.errors import TwiggyError, error_body, invalid_input_body
 from backend.mcp_server import build_mcp_app, mcp_server
 from backend.schemas import ErrorOutput
 
@@ -24,26 +25,27 @@ app = FastAPI(title="Twiggy Genie", lifespan=lifespan)
 
 @app.exception_handler(TwiggyError)
 def show_twiggy_error(request: Request, error: TwiggyError) -> JSONResponse:
-    body = {"code": error.code, "message": error.message, "details": error.details}
-    return JSONResponse({"error": body}, status_code=error.status)
+    body = error_body(error.code, error.message, error.details)
+    return JSONResponse(body, status_code=error.status)
 
 
 @app.exception_handler(RequestValidationError)
 def show_invalid_input(request: Request, error: RequestValidationError) -> JSONResponse:
-    """Name the bad fields without echoing their values, which may include a password."""
-    fields = []
-    for problem in error.errors():
-        location = ".".join(str(part) for part in problem["loc"])
-        fields.append({"field": location, "message": problem["msg"]})
-    body = {"code": "INVALID_INPUT", "message": "Some fields are invalid.", "details": fields}
-    return JSONResponse({"error": body}, status_code=422)
+    return JSONResponse(invalid_input_body(error.errors()), status_code=422)
+
+
+@app.exception_handler(HTTPException)
+def show_http_error(request: Request, error: HTTPException) -> JSONResponse:
+    """Cover requests the framework refuses itself, such as unreadable JSON."""
+    body = error_body("BAD_REQUEST", str(error.detail), {})
+    return JSONResponse(body, status_code=error.status_code)
 
 
 @app.exception_handler(Exception)
 def show_unexpected_error(request: Request, error: Exception) -> JSONResponse:
     """Hide the details from the caller. The server still writes the full error to its log."""
-    body = {"code": "SERVER_ERROR", "message": "Something went wrong.", "details": {}}
-    return JSONResponse({"error": body}, status_code=500)
+    body = error_body("SERVER_ERROR", "Something went wrong.", {})
+    return JSONResponse(body, status_code=500)
 
 
 @app.get("/", include_in_schema=False)
@@ -64,7 +66,8 @@ for api in (accounts, catalogue, carts, orders, evaluation):
 
 @app.api_route(
     "/api/{path:path}",
-    methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    # OPTIONS is here so that browsers only get permission to call /mcp, not /api.
+    methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     include_in_schema=False,
 )
 def unknown_route(path: str) -> None:

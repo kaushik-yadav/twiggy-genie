@@ -219,3 +219,23 @@ class PreviewInput(StrictInput):
 
 class PlaceOrderInput(StrictInput):
     confirmation_id: RecordId
+
+
+class NoInput(StrictInput):
+    """For tools that take no arguments."""
+
+
+class GetMenuInput(MenuInput):
+    restaurant_id: RecordId = Field(description="An id such as R001, from search_restaurants")
+
+
+class UpdateCartItemInput(CartItemUpdate):
+    dish_id: RecordId = Field(description="An id such as D0001 that is already in the cart")
+
+
+class TrackOrderInput(StrictInput):
+    order_id: RecordId | None = Field(default=None, description="Leave out for the latest order")
+
+
+class CancelOrderInput(StrictInput):
+    order_id: RecordId

@@ -10,7 +10,7 @@ Order food from any AI assistant over MCP, or from Twiggy's own chat, with safet
 |---|---|---|---|
 | M1 Auth and profile | Live | `backend/services/accounts.py` | `tests/test_accounts.py` |
 | M2 Commerce API | Live | `backend/services/catalogue.py`, `carts.py`, `orders.py`, `simulator.py` | `tests/test_catalogue.py`, `test_search_words.py`, `test_cart.py`, `test_orders.py` |
-| M3 MCP server | In progress | `backend/mcp_server.py` | |
+| M3 MCP server | Built | `backend/mcp_server.py`, `mcp_tools.py`, `backend/api/evaluation.py` | `tests/test_mcp.py`, `test_eval_token.py` |
 | M4 Genie agent | Planned | | |
 | M5 Guardrails in code | Rules live in the API, MCP next | `backend/services/policy.py` | `tests/test_policy.py` |
 | M6 Evals | Planned | | |
@@ -55,6 +55,72 @@ curl https://twiggy-genie-ten-pi.vercel.app/api/eval/token -H "Content-Type: app
   -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
 # {"token": "twiggy_mcp_..."}
 ```
+
+## Connect an MCP client
+
+The server is at `https://twiggy-genie-ten-pi.vercel.app/mcp` (Streamable HTTP). Every request needs a bearer token: use a test token from above, or create one for your own account:
+
+```bash
+SITE=https://twiggy-genie-ten-pi.vercel.app
+curl -c cookies.txt $SITE/api/auth/login -H "Content-Type: application/json" \
+  -d '{"email": "you@example.com", "password": "your-password"}'
+curl -b cookies.txt $SITE/api/tokens -H "Content-Type: application/json" -d '{"label": "Claude"}'
+```
+
+**Claude Code**
+
+```bash
+claude mcp add --transport http twiggy https://twiggy-genie-ten-pi.vercel.app/mcp \
+  --header "Authorization: Bearer YOUR_TOKEN"
+```
+
+**Claude Desktop** (Settings, Developer, Edit Config; needs Node.js)
+
+```json
+{
+  "mcpServers": {
+    "twiggy": {
+      "command": "npx",
+      "args": [
+        "-y", "mcp-remote", "https://twiggy-genie-ten-pi.vercel.app/mcp",
+        "--header", "Authorization:${AUTH_HEADER}"
+      ],
+      "env": { "AUTH_HEADER": "Bearer YOUR_TOKEN" }
+    }
+  }
+}
+```
+
+**Cursor** (`.cursor/mcp.json`)
+
+```json
+{
+  "mcpServers": {
+    "twiggy": {
+      "url": "https://twiggy-genie-ten-pi.vercel.app/mcp",
+      "headers": { "Authorization": "Bearer YOUR_TOKEN" }
+    }
+  }
+}
+```
+
+**MCP Inspector**
+
+```bash
+npx @modelcontextprotocol/inspector --cli https://twiggy-genie-ten-pi.vercel.app/mcp \
+  --transport http --header "Authorization: Bearer YOUR_TOKEN" --method tools/list
+```
+
+Then ask for something like "order something spicy under 300 that arrives in 30 minutes".
+
+| Tool | What it does |
+|---|---|
+| `search_restaurants` | Finds dishes the user can safely eat, with filters |
+| `get_menu` | Shows one restaurant's dishes and why any are blocked |
+| `add_to_cart`, `update_cart_item`, `view_cart` | Manage the cart |
+| `preview_order` | Checks the cart and returns a `confirmation_id` |
+| `place_order` | Orders, only with that id. Above Rs 2,000 it asks for a second confirmation |
+| `track_order`, `cancel_order` | Follow or cancel an order |
 
 ## Try the API
 

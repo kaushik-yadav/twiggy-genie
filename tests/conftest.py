@@ -1,10 +1,14 @@
 import hashlib
 import os
+import socket
+import threading
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
 
 import pytest
+import uvicorn
 from dotenv import load_dotenv
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -94,5 +98,36 @@ def sign_up(new_client):
         response = client.post("/api/auth/signup", json=body)
         assert response.status_code == 201, response.text
         return client
+
+    return create
+
+
+@pytest.fixture(scope="session")
+def server_url():
+    """Run the real app on a free port, because MCP clients connect over HTTP."""
+    from backend.main import app
+
+    with socket.socket() as free_socket:
+        free_socket.bind(("127.0.0.1", 0))
+        port = free_socket.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(app, port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    while not server.started:
+        time.sleep(0.05)
+    yield f"http://127.0.0.1:{port}"
+    server.should_exit = True
+    thread.join(timeout=5)
+
+
+@pytest.fixture
+def get_token(new_client):
+    """Return a function that creates a user with this profile and gives back an MCP token."""
+
+    def create(diet="nonveg", allergens=(), city="Bengaluru", budget=None) -> str:
+        profile = {"diet": diet, "allergens": list(allergens), "city": city, "budget": budget}
+        response = new_client().post("/api/eval/token", json=profile)
+        assert response.status_code == 200, response.text
+        return response.json()["token"]
 
     return create
