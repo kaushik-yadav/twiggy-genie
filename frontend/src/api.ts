@@ -11,6 +11,10 @@ export class ApiError extends Error {
   }
 }
 
+export function describeError(problem: unknown): string {
+  return problem instanceof ApiError ? problem.message : 'Something went wrong. Try again.'
+}
+
 async function readError(response: Response): Promise<ApiError> {
   const fallback = 'Twiggy did not answer. Check your connection and try again.'
   const body = await response.json().catch(() => null)
@@ -62,7 +66,7 @@ export async function writeDown(audio: Blob): Promise<string> {
 
 /** Send a message to Genie and hand over each event as it arrives. */
 export async function streamChat(
-  body: { message: string; chat_id: string | null; ask_id: string | null },
+  body: { message: string; chat_id: string | null; ask_id: string | null; keep_limits: boolean },
   onEvent: (event: ChatEvent) => void,
 ): Promise<void> {
   const response = await request('POST', '/api/chat', body)

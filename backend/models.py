@@ -72,6 +72,7 @@ class User(Base):
     diet: Mapped[str]
     allergens: Mapped[list[str]]
     budget: Mapped[int | None]
+    avatar: Mapped[str] = mapped_column(default="momo", server_default="momo")
     is_eval: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = mapped_column(default=utc_now)
     address: Mapped["Address"] = relationship(back_populates="user", cascade="all, delete-orphan")

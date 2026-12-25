@@ -38,8 +38,8 @@ export function App() {
     forgetUser()
   }
 
-  if (isLoading) return <p className="loading">Opening Twiggy</p>
-  if (problem) return <p className="loading">{problem}</p>
+  if (isLoading) return <p className="grid h-dvh place-items-center"><span className="shimmer">Opening Twiggy</span></p>
+  if (problem) return <p className="grid h-dvh place-items-center p-6 text-center">{problem}</p>
   if (!profile) return <Welcome onLoggedIn={setProfile} />
   return (
     <Home profile={profile} onProfile={setProfile} onLogOut={logOut} onLoggedOut={forgetUser} />

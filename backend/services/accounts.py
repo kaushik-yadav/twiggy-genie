@@ -70,6 +70,7 @@ def create_user(
         diet=profile["diet"],
         allergens=normalise_allergens(profile["allergens"]),
         budget=profile["budget"],
+        avatar=profile.get("avatar", "momo"),
     )
     db.add(user)
     try:

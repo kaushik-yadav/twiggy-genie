@@ -48,10 +48,16 @@ def change_table(statements: list[str]) -> None:
 
 def add_new_columns() -> None:
     """Add columns that were introduced after the live tables were created."""
-    existing = {column["name"] for column in inspect(engine).get_columns("carts")}
-    missing = [name for name in ("max_total", "searched_price") if name not in existing]
-    if missing:
-        change_table([f"alter table carts add column {name} integer" for name in missing])
+    new_columns = [
+        ("carts", "max_total", "integer"),
+        ("carts", "searched_price", "integer"),
+        ("users", "avatar", "varchar not null default 'momo'"),
+    ]
+    tables = inspect(engine)
+    for table, name, kind in new_columns:
+        existing = {column["name"] for column in tables.get_columns(table)}
+        if name not in existing:
+            change_table([f"alter table {table} add column {name} {kind}"])
 
 
 def allow_genie_tokens() -> None:

@@ -34,7 +34,7 @@ def start_session(db: Database, response: Response, user: User) -> None:
 def signup(body: SignupInput, request: Request, response: Response, db: Database) -> ProfileOutput:
     accounts.limit_signups(db, client_ip(request))
     address = accounts.build_address(**body.address.model_dump())
-    profile = body.model_dump(include={"diet", "allergens", "budget"})
+    profile = body.model_dump(include={"diet", "allergens", "budget", "avatar"})
     user = accounts.create_user(db, body.email, body.password, body.name, profile, address)
     start_session(db, response, user)
     return user
