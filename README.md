@@ -32,7 +32,7 @@ The API runs at http://localhost:8000, with interactive docs at `/docs`.
 
 ```bash
 uv run pytest
-uv run ruff check backend tests
+uv run ruff check backend tests evals
 ```
 
 The tests rebuild and use only the database in `TEST_DATABASE_URL`.

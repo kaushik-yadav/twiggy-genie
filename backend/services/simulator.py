@@ -25,5 +25,12 @@ def stage_at(placed_at: datetime, cancelled_at: datetime | None, now: datetime) 
     return current
 
 
+def seconds_to_next_stage(placed_at: datetime, now: datetime) -> float | None:
+    """None when the order is delivered."""
+    seconds = (now - placed_at).total_seconds()
+    waits = [start - seconds for start in STAGE_STARTS.values() if start > seconds]
+    return min(waits) if waits else None
+
+
 def stage_times(placed_at: datetime) -> dict[str, datetime]:
     return {stage: placed_at + timedelta(seconds=start) for stage, start in STAGE_STARTS.items()}

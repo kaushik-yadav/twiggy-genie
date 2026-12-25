@@ -2,13 +2,14 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from starlette.exceptions import HTTPException
 
 from backend.api import accounts, carts, catalogue, chat, evaluation, orders
 from backend.errors import TwiggyError, error_body, invalid_input_body
 from backend.mcp_server import build_mcp_app, mcp_server
 from backend.schemas import ErrorOutput
+from backend.web import PAGE_HEADERS, WEB_FOLDER, WEB_PAGE, WebAssets
 
 mcp_app = build_mcp_app()
 
@@ -49,9 +50,14 @@ def show_unexpected_error(request: Request, error: Exception) -> JSONResponse:
 
 
 @app.get("/", include_in_schema=False)
-def home() -> RedirectResponse:
-    """Show the API docs until the web app is built."""
-    return RedirectResponse("/docs")
+def home() -> Response:
+    """The web app, or the API docs when it has not been built."""
+    if not WEB_PAGE.exists():
+        return RedirectResponse("/docs")
+    return FileResponse(WEB_PAGE, headers=PAGE_HEADERS)
+
+
+app.mount("/assets", WebAssets(directory=WEB_FOLDER / "assets", check_dir=False))
 
 
 @app.get("/api/health")

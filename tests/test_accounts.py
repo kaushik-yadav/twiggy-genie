@@ -364,6 +364,17 @@ def test_wrong_passwords_cannot_lock_a_demo_account(new_client, monkeypatch):
     assert new_client().post("/api/auth/login", json=login).status_code == 200
 
 
+def test_home_page_serves_the_web_app_or_the_docs(new_client, monkeypatch, tmp_path):
+    client = new_client()
+    page = tmp_path / "index.html"
+    monkeypatch.setattr("backend.main.WEB_PAGE", page)
+    assert client.get("/", follow_redirects=False).headers["location"] == "/docs"
+    page.write_text("<p>Twiggy</p>")
+    response = client.get("/")
+    assert response.text == "<p>Twiggy</p>"
+    assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
+
+
 def test_api_docs_show_both_logins_and_the_error_format(new_client):
     client = new_client()
     docs = client.get("/openapi.json").json()
