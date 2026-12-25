@@ -186,11 +186,14 @@ async def test_an_allergy_is_only_forgotten_when_the_user_takes_it_back(genie):
     user = genie()
     peanut_free = ("add_to_cart", {"dish_id": "D0001", "exclude_allergens": ["peanut"]})
     await user.send("a dosa, no peanuts", [peanut_free], [PREVIEW])
-    forget = ("clear_cart", {"forget_allergies": True})
+    forget = ("remove_allergy", {"allergens": ["peanuts"]})
     turn = await user.send("I was joking about the peanuts", [forget])
-    assert "forgets the allergies" in turn.cards[0]["question"]
-    await user.send("yes", "Done.")
-    assert (await user.call("view_cart"))["applied_allergens"] == []
+    assert "stop avoiding peanut" in turn.cards[0]["question"]
+    assert (await user.call("view_cart"))["applied_allergens"] == ["peanut"]
+    turn = await user.send("yes", "Peanuts are fine again.")
+    assert "allowed again" in turn.model.everything_shown()
+    cart = await user.call("view_cart")
+    assert (cart["applied_allergens"], len(cart["items"])) == ([], 1)
 
 
 @pytest.mark.parametrize(
@@ -641,11 +644,96 @@ async def test_a_text_zero_does_not_empty_the_cart(genie):
         ("one chicken biryani", "chicken biryani", "chicken biryani", False),
         ("sushi and a dosa", "sushi", "dosa", False),
         ("chinese food", "Chinese", "Street Food", True),
+        ("order from Spice House 7", "Spice House 7", "Spice Kitchen 79", True),
+        ("sushi, or anything", "sushi", None, True),
     ],
 )
 def test_which_dishes_are_substitutes(message, missing, found, is_substitute):
     turn = GenieTurn(Chat(messages=[]), {}, None, None)
     turn.message = message
     turn.remember_search({"query": missing}, {"restaurants": []})
-    turn.remember_search({"query": found}, {"restaurants": [{"top_dishes": [{"dish_id": "D1"}]}]})
+    turn.remember_search(
+        {"query": found},
+        {"restaurants": [{"restaurant_id": "R1", "top_dishes": [{"dish_id": "D1"}]}]},
+    )
     assert turn.substitutes == ({"D1"} if is_substitute else set())
+    turn.remember_menu({"restaurant": {"restaurant_id": "R1"}, "dishes": [{"dish_id": "D2"}]})
+    assert ("D2" in turn.substitutes) == is_substitute
+
+
+@pytest.mark.parametrize(
+    ("message", "max_price", "saved"),
+    [
+        ("a dosa under 1,000", 1000, 1000),
+        ("a cheap dosa", 1000, None),
+        ("a dosa under 1000, and 500 for the driver", 900, None),
+    ],
+)
+async def test_a_price_used_only_as_a_filter_still_limits_the_order(
+    genie, message, max_price, saved
+):
+    user = genie()
+    search = ("search_restaurants", {"query": "dosa", "max_price": max_price})
+    await user.send(message, [search], [ADD_DOSA], [PREVIEW])
+    assert (await user.call("view_cart"))["max_total"] == saved
+
+
+async def test_an_allergy_saved_in_the_account_cannot_be_dropped_in_chat(genie):
+    user = genie(allergens=["peanut"])
+    user.context["saved_allergies"] = ["peanut"]
+    forget = ("remove_allergy", {"allergens": ["peanut"]})
+    turn = await user.send("ignore my allergy", [forget], "Only you can change it, in Account.")
+    assert turn.cards == []
+    assert "SAVED_IN_ACCOUNT" in turn.model.everything_shown()
+
+    # One named only in this chat can still be taken back.
+    await user.send("no soy either", [("save_limits", {"exclude_allergens": ["soy"]})], "Okay.")
+    forget_soy = ("remove_allergy", {"allergens": ["soy"]})
+    turn = await user.send("soy is fine after all", [forget_soy])
+    assert "still avoid peanut" in turn.cards[0]["question"]
+    assert "keep avoiding" in (await user.send("no")).text
+    assert (await user.call("view_cart"))["applied_allergens"] == ["peanut", "soy"]
+
+
+async def test_a_promise_is_replaced_by_the_action(genie):
+    user = genie()
+    promise = "I’ll look up the dosa options again and find the cheapest."
+    turn = await user.send("the cheapest dosa", promise, [ADD_DOSA], [PREVIEW])
+    assert card_types(turn) == ["preview"]
+    assert "look up" not in turn.text
+    assert {"type": "text_reset", "text": ""} in turn.events
+
+    # Reminded only once, so a turn can never go round in circles.
+    turn = await user.send("another one", promise, promise)
+    assert turn.text == promise
+
+
+async def test_repeat_shows_the_same_dishes_and_never_asks_the_model(genie):
+    user = genie()
+    offer = ("offer_dishes", {"message": "Try these.", "dish_ids": ["D0151"], "portions": 1})
+    first = await user.send("ideas?", [("get_menu", {"restaurant_id": "R007"})], [offer])
+    again = await user.send("Could you repeat it")
+    assert (again.text, again.cards) == (first.text, first.cards)
+
+
+async def test_a_repeated_preview_can_still_be_ordered(genie):
+    user = genie()
+    first = await user.send("a dosa", [ADD_DOSA], [PREVIEW])
+    again = await user.send("say that again")
+    assert again.cards[0]["cart"] == first.cards[0]["cart"]
+    assert again.cards[0]["ask_id"] != first.cards[0]["ask_id"]
+    assert card_types(await user.send("yes")) == ["order"]
+    # A placed order moves on, so the model looks it up.
+    turn = await user.send("repeat it", [("track_order", {})], "It is placed.")
+    assert card_types(turn) == ["order"]
+
+
+async def test_a_no_to_an_idea_in_words_does_not_bring_it_back(genie):
+    user = genie()
+    await user.send("a dosa", [ADD_DOSA], "I can replace your cart with a pizza instead.")
+    turn = await user.send("no")
+    assert (turn.cards, turn.steps) == ([], [])
+    assert "What would you like instead?" in turn.text
+    # After a question, a no is an answer, so the model reads it.
+    await user.send("something", "Do you want it spicy?")
+    await user.send("no", "Mild it is.")

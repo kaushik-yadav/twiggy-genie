@@ -275,6 +275,12 @@ class ClearCartInput(StrictInput):
     )
 
 
+class RemoveAllergyInput(StrictInput):
+    allergens: ChatAllergens = Field(
+        min_length=1, description="The allergies the user takes back, for example dairy"
+    )
+
+
 class SaveLimitsInput(ChatLimits):
     max_total: whole_number(1, 1_000_000) | None = Field(
         default=None, description="A price limit in rupees for the whole order"

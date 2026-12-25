@@ -65,15 +65,21 @@ def cancel_card(order: dict, phrases: Phrases) -> dict:
     return {"type": "action", "action": "cancel_order", "question": question}
 
 
-def clear_card(forget_allergies: bool) -> dict:
+def clear_card() -> dict:
     """Say what happens to the allergies, because losing one is dangerous."""
     question = "This empties your cart and forgets the diet and price limit named in this chat. "
-    if forget_allergies:
-        question += "It also forgets the allergies you named here, but not the ones in your "
-        question += "profile. Reply yes to clear it all."
-    else:
-        question += "Your allergies stay on. Reply yes to clear it."
+    question += "Your allergies stay on. Reply yes to clear it."
     return {"type": "action", "action": "clear_cart", "question": question}
+
+
+def remove_allergy_card(removed: list[str], still_avoided: list[str], phrases: Phrases) -> dict:
+    kept = phrases.get("still_avoided", foods=name_foods(still_avoided)) if still_avoided else ""
+    question = phrases.get("ask_remove_allergy", foods=name_foods(removed), kept=kept)
+    return {"type": "action", "action": "remove_allergy", "question": question}
+
+
+def name_foods(allergens: list[str]) -> str:
+    return ", ".join(name.replace("_", " ") for name in allergens)
 
 
 def replace_card(dish: dict | None, quantity: int) -> dict:
@@ -133,6 +139,7 @@ STEP_LABELS = {
     "view_cart": "Checking the cart",
     "clear_cart": "Clearing the cart",
     "save_limits": "Saving your limits",
+    "remove_allergy": "Taking back an allergy",
     "preview_order": "Checking the order",
     "place_order": "Placing the order",
     "track_order": "Checking the order status",

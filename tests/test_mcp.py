@@ -94,7 +94,7 @@ def test_the_diets_are_listed_for_assistants():
 def test_clients_are_told_which_tools_need_care():
     risky = {name for name, tool in TOOLS.items() if tool.annotations.destructive_hint}
     read_only = {name for name, tool in TOOLS.items() if tool.annotations.read_only_hint}
-    assert risky == {"place_order", "cancel_order", "clear_cart"}
+    assert risky == {"place_order", "cancel_order", "clear_cart", "remove_allergy"}
     assert read_only == {"view_cart", "track_order"}
 
 
@@ -283,6 +283,25 @@ async def test_limits_can_be_saved_before_any_search(mcp_url, get_token):
         cart = await user.call("save_limits", remove_price_limit=True)
         assert (cart["applied_allergens"], cart["max_total"]) == (["peanut"], None)
         assert (await user.call("preview_order"))["confirmation_id"]
+
+
+async def test_an_allergy_named_in_chat_can_be_taken_back_without_losing_the_cart(
+    mcp_url, get_token
+):
+    async with connect(mcp_url, get_token(allergens=["soy"])) as user:
+        await user.call("save_limits", exclude_allergens=["lactose", "peanuts"], max_total=900)
+        await user.call("add_to_cart", dish_id=VEG_DISH)
+        preview = await user.call("preview_order")
+        cart = await user.call("remove_allergy", allergens=["lactose"])
+        assert (cart["applied_allergens"], cart["max_total"]) == (["peanut", "soy"], 900)
+        assert [line["dish_id"] for line in cart["items"]] == [VEG_DISH]
+        # The older preview was made under other limits.
+        await user.error("place_order", confirmation_id=preview["confirmation_id"])
+        assert (await user.error("remove_allergy", allergens=["soy"]))["code"] == "SAVED_IN_ACCOUNT"
+        assert (await user.error("remove_allergy", allergens=["egg"]))["code"] == "NOT_AVOIDED"
+        # Close to both almond and salmon, so guessing could take back too much.
+        assert (await user.error("remove_allergy", allergens=["almon"]))["code"] == "NOT_CLEAR"
+        assert (await user.error("remove_allergy", allergens=[]))["code"] == "INVALID_INPUT"
 
 
 async def test_a_new_price_limit_cancels_an_older_preview(mcp_url, get_token):
