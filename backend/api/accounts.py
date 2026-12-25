@@ -52,7 +52,7 @@ def login(body: LoginInput, request: Request, response: Response, db: Database) 
 def logout(request: Request, response: Response, db: Database) -> None:
     token = request.cookies.get(SESSION_COOKIE)
     if token:
-        accounts.end_session(db, token)
+        accounts.delete_token(db, token)
     response.delete_cookie(SESSION_COOKIE)
 
 
@@ -71,11 +71,13 @@ def update_profile(body: ProfileUpdate, user: AccountOwner, db: Database) -> Pro
 
 @router.get("/tokens")
 def list_tokens(user: AccountOwner, db: Database) -> list[TokenInfo]:
-    return accounts.list_mcp_tokens(db, user.id)
+    """The newest ones. Only a shared demo account can have more."""
+    return accounts.list_mcp_tokens(db, user.id)[-accounts.MAX_MCP_TOKENS :]
 
 
 @router.post("/tokens", status_code=201)
-def create_token(body: TokenInput, user: AccountOwner, db: Database) -> NewToken:
+def create_token(body: TokenInput, request: Request, user: AccountOwner, db: Database) -> NewToken:
+    accounts.limit_demo_tokens(db, user, client_ip(request))
     token, record = accounts.issue_token(db, user.id, "mcp", body.label)
     info = TokenInfo.model_validate(record)
     return NewToken(token=token, **info.model_dump())

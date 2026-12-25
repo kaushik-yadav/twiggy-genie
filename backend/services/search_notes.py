@@ -49,6 +49,6 @@ def explain_avoided_foods(result: SearchResult) -> str | None:
         return None
     foods = ", ".join(food.replace("_", " ") for food in result.avoided_foods)
     return (
-        f"The search text was read as 'avoid {foods}'. Over MCP this stays on like an allergy "
-        "until clear_cart. If that is wrong, tell the user."
+        f"The search text was read as 'avoid {foods}'. Over MCP this stays on like an "
+        "allergy. If that is wrong, tell the user. clear_cart with forget_allergies removes it."
     )

@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, UniqueConstraint
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -91,10 +91,10 @@ class Address(Base):
 
 
 class AccessToken(Base):
-    """A web session or an MCP token. Only the SHA-256 hash is stored."""
+    """A web session, an MCP token or a short Genie token. Only the SHA-256 hash is stored."""
 
     __tablename__ = "access_tokens"
-    __table_args__ = (CheckConstraint("kind in ('session', 'mcp')", name="kind_known"),)
+    __table_args__ = (CheckConstraint("kind in ('session', 'mcp', 'genie')", name="kind_known"),)
 
     id: Mapped[str] = mapped_column(primary_key=True, default=new_id)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
@@ -163,6 +163,21 @@ class Confirmation(Base):
     created_at: Mapped[datetime] = mapped_column(default=utc_now)
     expires_at: Mapped[datetime]
     used_at: Mapped[datetime | None]
+
+
+class Chat(Base):
+    """One conversation with Genie."""
+
+    __tablename__ = "chats"
+
+    id: Mapped[str] = mapped_column(primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    messages: Mapped[list[dict]] = mapped_column(JSONB, default=list)
+    # The action a "yes" would carry out. It never leaves the server.
+    pending: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    asked_last_turn: Mapped[bool] = mapped_column(default=False)
+    busy_until: Mapped[datetime | None]
+    updated_at: Mapped[datetime] = mapped_column(default=utc_now)
 
 
 class Order(Base):

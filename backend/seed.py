@@ -45,10 +45,19 @@ def add_new_columns() -> None:
             connection.execute(text(f"alter table carts add column if not exists {column} integer"))
 
 
+def allow_genie_tokens() -> None:
+    """Let older databases store the token type that Genie uses."""
+    rule = "check (kind in ('session', 'mcp', 'genie'))"
+    with engine.begin() as connection:
+        connection.execute(text("alter table access_tokens drop constraint if exists kind_known"))
+        connection.execute(text(f"alter table access_tokens add constraint kind_known {rule}"))
+
+
 def seed() -> None:
     """Create missing tables and load the dataset. Safe to run again."""
     Base.metadata.create_all(engine)
     add_new_columns()
+    allow_genie_tokens()
     restaurants = load_rows("restaurants.json")
     dishes = load_rows("dishes.json")
     with SessionLocal() as db:

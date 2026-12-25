@@ -4,10 +4,17 @@ from backend.errors import TwiggyError
 from backend.models import Cart, Dish, User
 from backend.services.allergens import (
     find_missed_allergies,
+    find_named_allergies,
     normalise_allergens,
     untracked_allergens,
 )
-from backend.services.policy import FoodLimits, combine_limits, find_food_blocks, find_label_gaps
+from backend.services.policy import (
+    FoodLimits,
+    combine_limits,
+    find_food_blocks,
+    find_label_gaps,
+    normalise_diet,
+)
 
 
 def find_blocks(dish, diet, allergens):
@@ -211,3 +218,42 @@ def test_limits_are_normalised_even_without_the_api_layer():
 def test_unknown_diets_are_refused():
     with pytest.raises(TwiggyError):
         combine_limits(User(diet="veg", allergens=[]), None, diets=["keto"])
+
+
+@pytest.mark.parametrize("written", ["non-veg", "non veg", "nonveg", "Non-Vegetarian food"])
+def test_avoiding_non_veg_blocks_meat_and_not_vegetables(written):
+    assert "meat" in normalise_allergens([written])
+    assert "veg" not in normalise_allergens([written])
+
+
+def test_pure_veg_sent_as_an_allergen_blocks_meat_and_egg():
+    assert normalise_allergens(["pure veg"]) == ["egg", "meat"]
+
+
+def test_no_dietary_restrictions_is_not_an_allergy():
+    assert normalise_allergens(["no dietary restrictions"]) == []
+
+
+@pytest.mark.parametrize(("written", "diet"), [("pure vegetarian", "veg"), ("Jain veg", "jain")])
+def test_other_ways_to_write_a_diet(written, diet):
+    assert normalise_diet(written) == diet
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("I am allergic to peanuts", ["peanut"]),
+        ("paneer please, allergic to peanuts and soy", ["peanut", "soy"]),
+        ("allergic to peanuts but want paneer", ["peanut"]),
+        ("allergy to milk. egg biryani", ["dairy"]),
+        ("no im allergic to peanuts", ["peanut"]),
+        ("no i am allergic to eggs", ["egg"]),
+        ("I am not allergic to peanuts", []),
+        ("not really allergic to peanuts", []),
+        ("no longer allergic to peanuts", []),
+        ("allergic to homework", []),
+        ("a peanut chikki", []),
+    ],
+)
+def test_allergic_to_is_read_in_code(text, expected):
+    assert find_named_allergies(text) == expected

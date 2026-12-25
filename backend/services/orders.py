@@ -1,13 +1,14 @@
 import secrets
+from collections import Counter
 from dataclasses import dataclass
 from datetime import timedelta
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from backend.errors import TwiggyError
 from backend.models import Cart, Confirmation, Order, OrderItem, User, utc_now
-from backend.services.accounts import lock_profile
+from backend.services.accounts import DEMO_EMAILS, lock_profile
 from backend.services.carts import (
     cancel_unused_confirmations,
     cart_eta,
@@ -19,10 +20,14 @@ from backend.services.carts import (
     raise_first_block,
     save_price_limit,
 )
+from backend.services.rate_limit import Limit, add_to_counts, raise_rate_limited
 from backend.services.simulator import CANCELLABLE_STAGES, stage_at
 
 CONFIRMATION_LIFETIME = timedelta(minutes=10)
 SECOND_CONFIRMATION_ABOVE = 2000
+# Stops a script from filling the database. Many visitors share a demo account.
+ORDERS_PER_DAY = 50
+DEMO_ORDERS_PER_DAY = 2000
 
 
 @dataclass
@@ -111,7 +116,7 @@ def find_confirmation(db: Session, user: User, confirmation_id: str) -> Confirma
         raise TwiggyError("CONFIRMATION_INVALID", message, 409)
     if confirmation.used_at is not None:
         order_id = db.scalar(select(Order.id).where(Order.confirmation_id == confirmation.id))
-        message = "This confirmation id was already used."
+        message = f"This already placed order {order_id}. Do not order again."
         if order_id is None:
             message = (
                 "This id was only the first of two confirmations and did not place an order. "
@@ -135,6 +140,14 @@ def check_nothing_changed(cart: Cart, user: User, confirmation: Confirmation) ->
     if not (same_cart and same_total and same_address and same_location):
         message = "The cart, price or address changed after the preview. Call preview_order again."
         raise TwiggyError("PREVIEW_OUTDATED", message, 409)
+
+
+def count_order(db: Session, user: User) -> None:
+    """Saved together with the order, so a refused attempt never uses up the daily limit."""
+    most = DEMO_ORDERS_PER_DAY if user.email in DEMO_EMAILS else ORDERS_PER_DAY
+    if add_to_counts(db, [Limit(f"orders:{user.id}", most, window_seconds=86_400)]):
+        db.rollback()
+        raise_rate_limited()
 
 
 def place_order(db: Session, user: User, confirmation_id: str) -> PlaceResult:
@@ -174,6 +187,7 @@ def place_order(db: Session, user: User, confirmation_id: str) -> PlaceResult:
     )
     db.add(order)
     empty_cart(cart)
+    count_order(db, user)
     db.commit()
     return PlaceResult(order=order)
 
@@ -188,13 +202,31 @@ def get_order(db: Session, user: User, order_id: str | None, lock: bool = False)
         statement = statement.with_for_update()
     order = db.scalar(statement)
     if order is None:
-        raise TwiggyError("ORDER_NOT_FOUND", "No such order.", 404)
+        message = "No such order. Leave the id out to track the latest one."
+        if order_id is None:
+            message = "This user has no orders yet."
+        raise TwiggyError("ORDER_NOT_FOUND", message, 404)
     return order
 
 
 def list_orders(db: Session, user: User, limit: int = 20) -> list[Order]:
     statement = select(Order).where(Order.user_id == user.id)
+    statement = statement.options(joinedload(Order.restaurant), selectinload(Order.items))
     return list(db.scalars(statement.order_by(Order.placed_at.desc()).limit(limit)))
+
+
+def find_usual_order(db: Session, user: User) -> Order | None:
+    """The dishes this user orders together most often in their city. The latest one wins a tie."""
+    recent = [
+        order
+        for order in list_orders(db, user)
+        if order.cancelled_at is None and order.restaurant.city == user.address.city
+    ]
+    if not recent:
+        return None
+    dish_sets = [frozenset(item.dish_id for item in order.items) for order in recent]
+    favourite = Counter(dish_sets).most_common(1)[0][0]
+    return recent[dish_sets.index(favourite)]
 
 
 def cancel_order(db: Session, user: User, order_id: str) -> Order:

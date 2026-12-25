@@ -3,6 +3,7 @@ import os
 import socket
 import threading
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -132,3 +133,14 @@ def get_token(new_client):
         return response.json()["token"]
 
     return create
+
+
+@pytest.fixture
+def still_clock(monkeypatch):
+    """Keep every rate limit in one time window, so a new one cannot start during a test."""
+    now = datetime.now(UTC).timestamp()
+
+    def same_window(window_seconds: int) -> datetime:
+        return datetime.fromtimestamp(now - now % window_seconds, UTC)
+
+    monkeypatch.setattr("backend.services.rate_limit.current_window", same_window)

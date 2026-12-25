@@ -75,6 +75,25 @@ def save_limits(db: Session, user: User, diets: list[str], allergens: list[str])
         db.commit()
 
 
+def set_limits(
+    db: Session,
+    user: User,
+    diet: str | None,
+    exclude_allergens: list[str],
+    max_total: int | None,
+    remove_price_limit: bool,
+) -> Cart:
+    """Save what the user named in chat before any search. Diets and allergies only add up."""
+    cart = get_cart(db, user, lock=True)
+    add_limits(cart, [diet] if diet else [], exclude_allergens)
+    if max_total is not None or remove_price_limit:
+        cart.max_total = max_total
+        cart.searched_price = None
+        cancel_unused_confirmations(db, user)
+    db.commit()
+    return cart
+
+
 def describes_the_user(result: SearchResult, filters: SearchFilters) -> bool:
     """'Veg biryani' describes one dish, but 'vegetarian' or 'veg food' describes the user."""
     says_vegetarian = re.search(r"(?<!non)(?<!non[\s-])vegetarian", filters.query.lower())
@@ -138,9 +157,20 @@ def list_cart_warnings(user: User, cart: Cart) -> list[str]:
     if cart.max_total is None and cart.searched_price and total > cart.searched_price:
         warnings.append(
             f"The total of Rs {total} is above the Rs {cart.searched_price} limit used in the "
-            "search. If that limit was for the whole order, send it as max_total."
+            "search. Please check if that limit was for the whole order."
         )
     return warnings + find_label_gaps(combine_limits(user, cart))
+
+
+def list_cart_problems(user: User, cart: Cart) -> list[str]:
+    """Everything that would make the preview refuse this cart."""
+    if not cart.items:
+        return ["The cart is empty."]
+    problems = [block.message for block in find_cart_blocks(cart, user)]
+    total = cart_total(cart)
+    if cart.max_total is not None and total > cart.max_total:
+        problems.append(f"The total of Rs {total} is above the limit of Rs {cart.max_total}.")
+    return problems
 
 
 def raise_first_block(blocks: list[Block]) -> None:
@@ -188,7 +218,7 @@ def put_dish_in_cart(
     """Change a locked cart. Every check comes before the first change."""
     dish = db.get(Dish, dish_id.strip().upper())
     if dish is None:
-        raise TwiggyError("DISH_NOT_FOUND", f"No dish has id {dish_id}.", 404)
+        raise TwiggyError("DISH_NOT_FOUND", f"No dish has id {dish_id}. Search for it first.", 404)
 
     raise_first_block(find_all_blocks(dish, user, combine_limits(user, cart)))
 
@@ -196,7 +226,7 @@ def put_dish_in_cart(
         if not replace_cart:
             message = (
                 f"Your cart has dishes from {cart.restaurant.name}. An order can only have one "
-                "restaurant. Set replace_cart to true to start a new cart."
+                "restaurant. If the user agrees to lose those dishes, set replace_cart to true."
             )
             raise TwiggyError("DIFFERENT_RESTAURANT", message, 409)
         cart.items.clear()
@@ -233,11 +263,12 @@ def update_cart_item(db: Session, user: User, dish_id: str, quantity: int) -> Ca
     return cart
 
 
-def clear_cart(db: Session, user: User) -> Cart:
-    """Start over: empty the cart and forget every limit named in chat."""
+def clear_cart(db: Session, user: User, forget_allergies: bool = False) -> Cart:
+    """Start over. Allergies named in chat stay on unless the user takes them back."""
     cart = get_cart(db, user, lock=True)
     empty_cart(cart)
-    cart.extra_allergens = []
+    if forget_allergies:
+        cart.extra_allergens = []
     db.commit()
     return cart
 
@@ -245,11 +276,11 @@ def clear_cart(db: Session, user: User) -> Cart:
 def reset_demo_cart(db: Session, user: User) -> None:
     """Stop one visitor's cart and allergies from reaching the next one on a shared account."""
     if user.email in DEMO_EMAILS:
-        clear_cart(db, user)
+        clear_cart(db, user, forget_allergies=True)
 
 
 def empty_cart(cart: Cart) -> None:
-    """Reset a cart after an order. Allergies stay, because forgetting one is dangerous."""
+    """Reset everything except allergies, because forgetting one is dangerous."""
     cart.items.clear()
     cart.restaurant = None
     cart.extra_diets = []

@@ -331,3 +331,15 @@ def test_orders_are_private(sign_up):
     assert stranger.post(f"/api/orders/{order_id}/cancel").status_code == 404
     assert stranger.get("/api/orders").json() == []
     assert owner.get(f"/api/orders/{order_id}").json()["status"] == "PLACED"
+
+
+def test_a_script_cannot_fill_the_database_with_orders(sign_up, monkeypatch):
+    monkeypatch.setattr("backend.services.orders.ORDERS_PER_DAY", 1)
+    client = sign_up()
+    for number in range(3):
+        assert error_code(place(client, f"made-up-{number}")) == "CONFIRMATION_INVALID"
+    # Failed attempts used up nothing.
+    assert order_one_dish(client)["status"] == "PLACED"
+    add(client, VEG_DISH)
+    refused = place(client, preview(client).json()["confirmation_id"])
+    assert (refused.status_code, error_code(refused)) == (429, "RATE_LIMITED")

@@ -26,5 +26,5 @@ def update_item(dish_id: RecordId, body: CartItemUpdate, user: Shopper, db: Data
 
 
 @router.delete("")
-def clear(user: Shopper, db: Database) -> CartOutput:
-    return show_cart(user, carts.clear_cart(db, user))
+def clear(user: Shopper, db: Database, forget_allergies: bool = False) -> CartOutput:
+    return show_cart(user, carts.clear_cart(db, user, forget_allergies))
