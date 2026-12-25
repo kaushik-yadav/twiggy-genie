@@ -8,6 +8,7 @@ from openai import OpenAI
 
 from backend.agent.cards import rupees
 from backend.agent.llm import TIMEOUT_SECONDS
+from backend.agent.phrases import Phrases, is_hinglish
 from backend.config import get_settings
 
 HEARING_MODEL = "gpt-transcribe"
@@ -55,7 +56,18 @@ def write_down(audio: bytes, audio_type: str) -> tuple[str, int]:
         prompt=RECORDING,
         extra_body={"languages": ["en", "hi"]},
     )
-    return heard.text.strip(), round(heard.usage.seconds * HEARING_MICRODOLLARS_PER_SECOND)
+    cost = round(heard.usage.seconds * HEARING_MICRODOLLARS_PER_SECOND)
+    return use_known_script(heard.text.strip()), cost
+
+
+def use_known_script(text: str) -> str:
+    """Hindi is sometimes written in Gujarati or Bengali letters. Unicode orders them all alike."""
+    letters = []
+    for letter in text:
+        code = ord(letter)
+        is_other_script = 0x0980 <= code <= 0x0AFF
+        letters.append(chr(0x0900 + code % 0x80) if is_other_script else letter)
+    return "".join(letters)
 
 
 def describe_card_aloud(card: dict) -> str:
@@ -71,10 +83,15 @@ def describe_card_aloud(card: dict) -> str:
         cart = card["cart"]
         items = ", ".join(f"{item['quantity']} {item['name']}" for item in cart["items"])
         warnings = " ".join(card["warnings"])
-        return f"{items}, from {cart['restaurant_name']}. {warnings} {card['question']}"
+        phrases = Phrases(is_hinglish([card["question"]]))
+        arrival = phrases.get("arrives_in", minutes=cart["eta_minutes"])
+        order = f"{items}, from {cart['restaurant_name']}. {arrival}"
+        return f"{order} {warnings} {card['question']}"
     if card["type"] == "action":
         return card["question"]
-    return f"It is {STATUS_WORDS[card['order']['status']]}."
+    status = card["order"]["status"]
+    # A new or cancelled order is already named in the answer above it.
+    return "" if status in ("PLACED", "CANCELLED") else f"It is {STATUS_WORDS[status]}."
 
 
 def read_aloud(answer: dict) -> str:

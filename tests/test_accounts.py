@@ -436,3 +436,11 @@ def test_nul_characters_never_crash_the_server(sign_up, new_client):
         client.delete("/api/tokens/%00"),
     ]
     assert [response.status_code for response in responses] == [422] * 7
+
+
+@pytest.mark.parametrize("field", ["name", "line"])
+def test_a_blank_name_or_address_is_refused(sign_up, field):
+    client = sign_up()
+    address = {"line": "   ", "city": "Pune"}
+    changes = {"name": "   "} if field == "name" else {"address": address}
+    assert client.patch("/api/me", json=changes).status_code == 422

@@ -13,7 +13,13 @@ from backend.agent.llm import (
     gemini_contents,
 )
 from backend.agent.phrases import PHRASES, is_hinglish
-from backend.agent.replies import asks_to_repeat, only_promises, read_reply
+from backend.agent.replies import (
+    asks_to_repeat,
+    is_weak_yes,
+    only_promises,
+    read_reply,
+    wants_ideas,
+)
 
 
 @pytest.mark.parametrize(
@@ -156,3 +162,39 @@ def test_asking_to_hear_the_answer_again(message, expected):
 )
 def test_a_promise_to_act_is_noticed(answer, expected):
     assert only_promises(answer) is expected
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "हाँ, ऑर्डर कर दीजिए", "हाँ जी, बिल्कुल", "कर दीजिए", "ऑर्डर कर दो", "मंगवा दो", "येस प्लीज",
+        "haan kar dijiye", "haan bhai kar de", "Yes, please do",
+    ],
+)  # fmt: skip
+def test_natural_ways_to_say_yes(message):
+    assert read_reply(message, "place_order") == "yes"
+    assert not is_weak_yes(message)
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["Um, sorry, can you say that again?", "Um, what did you say?", "sorry kya bola aapne?",
+     "kya bola?", "क्या कहा?"],
+)  # fmt: skip
+def test_spoken_ways_to_ask_again(message):
+    assert asks_to_repeat(message)
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("surprise me", True),
+        ("whats the best rated thing near me", True),
+        ("कुछ मीठा दिखाओ", True),
+        ("get me a light jain lunch", False),
+        ("something spicy under 300", False),
+        ("order from Dosa House 41, whatever they recommend", False),
+    ],
+)
+def test_which_wishes_get_options_first(message, expected):
+    assert wants_ideas(message) == expected

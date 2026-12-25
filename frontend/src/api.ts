@@ -25,6 +25,10 @@ async function readError(response: Response): Promise<ApiError> {
 function describeProblem(problem: { field: string; message: string }): string {
   const field = problem.field.split('.').pop() ?? ''
   const message = problem.message.replace(/^Value error, /, '')
+  if (field === 'email') return 'Enter a full email address, such as name@example.com.'
+  if (problem.message.startsWith('String should have at least 1 ')) {
+    return `Enter your ${field === 'line' ? 'address' : field}.`
+  }
   return `${field}: ${message}.`
 }
 

@@ -4,7 +4,7 @@ import { rupees, STATUS_NAMES } from '../format'
 import type { AccessToken, Order, Profile } from '../types'
 import { ProfileFields, readProfileForm } from './ProfileFields'
 
-type Tab = 'profile' | 'orders' | 'connect'
+export type Tab = 'profile' | 'orders' | 'connect'
 const TABS: { id: Tab; name: string }[] = [
   { id: 'profile', name: 'Profile' },
   { id: 'orders', name: 'Past orders' },
@@ -18,17 +18,21 @@ function errorText(problem: unknown): string {
 function ProfileTab({ profile, onProfile }: { profile: Profile; onProfile: (profile: Profile) => void }) {
   const [error, setError] = useState('')
   const [isSaved, setIsSaved] = useState(false)
+  const [isSaving, setIsSaving] = useState(false)
 
   async function save(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
     const changes = readProfileForm(new FormData(event.currentTarget))
     setError('')
     setIsSaved(false)
+    setIsSaving(true)
     try {
       onProfile(await callApi<Profile>('PATCH', '/api/me', changes))
       setIsSaved(true)
     } catch (problem) {
       setError(errorText(problem))
+    } finally {
+      setIsSaving(false)
     }
   }
 
@@ -40,8 +44,10 @@ function ProfileTab({ profile, onProfile }: { profile: Profile; onProfile: (prof
           {error}
         </p>
       )}
-      <button className="primary">Save profile</button>
-      {isSaved && <p role="status">Profile saved. Genie uses it from your next message.</p>}
+      <button className="primary" disabled={isSaving}>
+        {isSaving ? 'Saving' : 'Save profile'}
+      </button>
+      <p role="status">{isSaved && 'Profile saved. Genie uses it from your next message.'}</p>
     </form>
   )
 }
@@ -75,25 +81,45 @@ function OrdersTab() {
   )
 }
 
+const ASSISTANTS = [
+  { name: 'Claude Desktop', place: 'Paste this under Settings, Developer, Edit Config. It needs Node.js.' },
+  { name: 'Cursor', place: 'Paste this into the file .cursor/mcp.json in your project.' },
+]
+
+/** Claude Desktop only starts local programs, so it goes through mcp-remote. */
+function writeSettings(assistant: string, token: string): string {
+  const url = `${window.location.origin}/mcp`
+  const throughRemote = {
+    command: 'npx',
+    args: ['-y', 'mcp-remote', url, '--header', 'Authorization:${AUTH_HEADER}'],
+    env: { AUTH_HEADER: `Bearer ${token}` },
+  }
+  const direct = { url, headers: { Authorization: `Bearer ${token}` } }
+  const twiggy = assistant === 'Cursor' ? direct : throughRemote
+  return JSON.stringify({ mcpServers: { twiggy } }, null, 2)
+}
+
 function ConnectTab() {
   const [tokens, setTokens] = useState<AccessToken[]>([])
   const [newToken, setNewToken] = useState('')
   const [error, setError] = useState('')
   const [isCopied, setIsCopied] = useState(false)
-  const url = `${window.location.origin}/mcp`
-  const config = JSON.stringify(
-    { mcpServers: { twiggy: { url, headers: { Authorization: `Bearer ${newToken}` } } } },
-    null,
-    2,
-  )
+  const [isWorking, setIsWorking] = useState(false)
+  const [newId, setNewId] = useState('')
+  const [assistant, setAssistant] = useState(ASSISTANTS[0])
+  const createButton = useRef<HTMLButtonElement>(null)
+  const settings = writeSettings(assistant.name, newToken)
 
   async function run(action: () => Promise<void>): Promise<void> {
     setError('')
+    setIsWorking(true)
     try {
       await action()
       setTokens(await callApi<AccessToken[]>('GET', '/api/tokens'))
     } catch (problem) {
       setError(errorText(problem))
+    } finally {
+      setIsWorking(false)
     }
   }
 
@@ -104,24 +130,45 @@ function ConnectTab() {
   async function create(): Promise<void> {
     const created = await callApi<AccessToken>('POST', '/api/tokens', { label: 'AI assistant' })
     setNewToken(created.token ?? '')
+    setNewId(created.id)
     setIsCopied(false)
+  }
+
+  async function revoke(token: AccessToken): Promise<void> {
+    if (!window.confirm('Revoke this token? An assistant that uses it will stop working.')) return
+    await run(() => callApi('DELETE', `/api/tokens/${token.id}`))
+    if (token.id === newId) setNewToken('')
+    createButton.current?.focus()
   }
 
   return (
     <div className="connect">
       <p>Order from Claude, Cursor or any assistant that supports MCP. Your diet and allergies apply there too.</p>
-      <button className="primary" onClick={() => run(create)}>
+      <button ref={createButton} className="primary" disabled={isWorking} onClick={() => run(create)}>
         Create an access token
       </button>
       {newToken && (
         <>
-          <p>Paste this into your assistant's MCP settings. The token is shown only once.</p>
-          <pre>{config}</pre>
-          <button
-            onClick={() => navigator.clipboard.writeText(config).then(() => setIsCopied(true))}
-          >
+          <div className="assistants">
+            {ASSISTANTS.map((option) => (
+              <button
+                key={option.name}
+                aria-pressed={option === assistant}
+                onClick={() => {
+                  setAssistant(option)
+                  setIsCopied(false)
+                }}
+              >
+                {option.name}
+              </button>
+            ))}
+          </div>
+          <p>{assistant.place} The token is shown only once.</p>
+          <pre>{settings}</pre>
+          <button onClick={() => navigator.clipboard.writeText(settings).then(() => setIsCopied(true))}>
             {isCopied ? 'Copied' : 'Copy settings'}
           </button>
+          <p>Then ask it to order something spicy under ₹300 that arrives in 30 minutes.</p>
         </>
       )}
       {error && (
@@ -133,9 +180,11 @@ function ConnectTab() {
         {tokens.map((token) => (
           <li key={token.id}>
             <span>
-              {token.label}, created {new Date(token.created_at).toLocaleDateString('en-IN')}
+              {token.label}, created {new Date(token.created_at).toLocaleDateString('en-IN', { dateStyle: 'medium' })}
             </span>
-            <button onClick={() => run(() => callApi('DELETE', `/api/tokens/${token.id}`))}>Revoke</button>
+            <button disabled={isWorking} onClick={() => revoke(token)}>
+              Revoke
+            </button>
           </li>
         ))}
       </ul>
@@ -147,11 +196,12 @@ interface Props {
   profile: Profile
   onProfile: (profile: Profile) => void
   onClose: () => void
+  firstTab: Tab
 }
 
-export function Account({ profile, onProfile, onClose }: Props) {
+export function Account({ profile, onProfile, onClose, firstTab }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const [tab, setTab] = useState<Tab>('profile')
+  const [tab, setTab] = useState<Tab>(firstTab)
 
   useEffect(() => {
     dialog.current?.showModal()
@@ -170,7 +220,10 @@ export function Account({ profile, onProfile, onClose }: Props) {
           </button>
         ))}
       </nav>
-      {tab === 'profile' && <ProfileTab profile={profile} onProfile={onProfile} />}
+      {/* Only hidden, so changes that are not saved yet survive a look at another tab. */}
+      <div hidden={tab !== 'profile'}>
+        <ProfileTab profile={profile} onProfile={onProfile} />
+      </div>
       {tab === 'orders' && <OrdersTab />}
       {tab === 'connect' && <ConnectTab />}
     </dialog>

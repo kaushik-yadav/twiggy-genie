@@ -1,0 +1,73 @@
+import json
+import re
+from functools import lru_cache
+from pathlib import Path
+
+from backend.services.search_words import DESCRIPTIVE_WORDS
+from backend.services.words import split_words, tokenise
+
+DATA_FOLDER = Path(__file__).parent.parent / "data"
+# Words that may stand in a choice beside a dish, such as 'Another sweet'.
+CHOICE_WORDS = DESCRIPTIVE_WORDS | set(
+    "another different other else sweet savoury drink cold filling comfort indian style veg "
+    "vegetarian vegan jain egg fish seafood meal snack rice bread curry surprise cuisine new same "
+    "no not yes both one two three four under cheapest fastest top rated usual".split()
+)
+
+
+@lru_cache
+def load_menu_words() -> frozenset[str]:
+    """Every word in a dish name or a cuisine, so Genie never suggests a dish nobody sells."""
+    dishes = json.loads((DATA_FOLDER / "dishes.json").read_text(encoding="utf-8"))
+    restaurants = json.loads((DATA_FOLDER / "restaurants.json").read_text(encoding="utf-8"))
+    names = {dish["name"] for dish in dishes} | {place["cuisine"] for place in restaurants}
+    return frozenset(word for name in names for word in split_words(name))
+
+
+@lru_cache
+def load_name_endings() -> frozenset[str]:
+    """The word before the number in a restaurant name: 'point' in 'Spice Point 50'."""
+    restaurants = json.loads((DATA_FOLDER / "restaurants.json").read_text(encoding="utf-8"))
+    return frozenset(place["name"].lower().split()[-2] for place in restaurants)
+
+
+def is_on_menu(choice: str) -> bool:
+    known = load_menu_words() | CHOICE_WORDS
+    return all(word in known or word.isdigit() for word in split_words(choice))
+
+
+def list_amounts(message: str) -> list[str]:
+    """The numbers in a message, without the ones that belong to a restaurant name."""
+    endings = "|".join(sorted(load_name_endings()))
+    text = re.sub(rf"\b({endings})\s+\d+\b", r"\1", message.lower().replace(",", ""))
+    return re.findall(r"\d+", text)
+
+
+def find_name_numbers(message: str) -> list[str]:
+    """The numbers that only belong to a restaurant name, such as 50 in 'Spice Point 50'."""
+    numbers = re.findall(r"\d+", message.replace(",", ""))
+    return [number for number in numbers if number not in list_amounts(message)]
+
+
+def is_from_name(amount: int, message: str) -> bool:
+    """True for the 50 in 'a pani puri from Spice Point 50'."""
+    return str(amount) in find_name_numbers(message)
+
+
+def only_names_veg_dishes(messages: list[str]) -> bool:
+    """'Ek veg thali' names one dish. It does not make the whole order vegetarian."""
+    dish_words = load_menu_words() | {"थाली", "बिरयानी", "मंचूरियन", "नूडल्स"}
+    is_found = False
+    for message in messages:
+        words = tokenise(message)
+        if {"vegetarian", "pureveg", "शाकाहारी", "shakahari"} & set(words):
+            return False
+        for position, word in enumerate(words):
+            before = words[position - 1] if position else ""
+            if word not in ("veg", "वेज") or before == "non":
+                continue
+            following = words[position + 1] if position + 1 < len(words) else ""
+            if before == "pure" or following not in dish_words:
+                return False
+            is_found = True
+    return is_found

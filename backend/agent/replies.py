@@ -5,27 +5,40 @@ from typing import Literal
 YES_PHRASES = [
     "yes", "yess", "yep", "yeah", "yup", "yes thanks", "yes thank you",
     "ok", "okay", "sure", "confirm", "confirmed", "i confirm", "go ahead", "do it",
-    "haan", "haa", "han", "haanji",
-    "theek hai", "thik hai", "kar do", "kardo", "karo", "हाँ", "हां", "जी", "ठीक है", "कर दो",
+    "yes do", "yes do it", "yes do that", "absolutely", "of course", "definitely",
+    "haan", "haa", "han", "haanji", "theek hai", "thik hai", "kar do", "kardo", "karo", "kar de",
+    "kar dijiye", "kar dijie", "kardijiye", "bilkul", "pakka",
+    "हाँ", "हां", "जी", "ठीक है", "कर दो", "कर दे", "करो", "कर दीजिए", "कर दीजिये", "बिल्कुल",
+    "बिलकुल", "पक्का", "येस", "यस", "ओके",
 ]  # fmt: skip
+# Said to anything, so on their own they never spend money.
+WEAK_YES_PHRASES = ["ok", "okay", "sure", "theek hai", "thik hai", "ठीक है", "ओके"]
 NO_PHRASES = [
     "no", "nope", "nah", "wait", "actually no", "no thanks", "not now", "stop", "leave it",
-    "dont", "do not", "dont do it", "nahi", "nahin", "nai", "mat karo", "rehne do", "नहीं", "मत करो",
+    "dont", "do not", "dont do it", "nahi", "nahin", "nai", "mat karo", "rehne do", "abhi nahi",
+    "नहीं", "मत करो", "मत कीजिए", "रहने दो", "रहने दीजिए", "अभी नहीं", "नो",
 ]  # fmt: skip
 ORDER_PHRASES = [
     "place it", "place order", "place the order", "place my order", "order", "order it",
     "order now", "confirm order", "confirm the order", "confirm my order", "order kar do",
-    "order kardo", "order karo",
+    "order kardo", "order karo", "order kar de", "order kar dijiye", "mangwa do", "manga do",
+    "mangwa dijiye", "ऑर्डर कर दो", "ऑर्डर कर दीजिए", "ऑर्डर कर दीजिये", "ऑर्डर करो", "आर्डर कर दो",
+    "आर्डर कर दीजिए", "मंगवा दो", "मंगवा दीजिए", "मँगवा दो", "मंगा दो",
 ]  # fmt: skip
 CANCEL_PHRASES = [
     "cancel", "cancel it", "cancel order", "cancel the order", "cancel my order", "cancel kar do",
-    "cancel kardo", "cancel karo",
+    "cancel kardo", "cancel karo", "cancel kar dijiye", "कैंसल कर दो", "कैंसिल कर दो",
+    "कैंसल कर दीजिए", "कैंसिल कर दीजिए", "रद्द कर दो",
 ]  # fmt: skip
 CLEAR_PHRASES = [
     "clear it", "clear cart", "clear the cart", "clear my cart", "empty it", "start over",
+    "khali kar do", "खाली कर दो",
 ]  # fmt: skip
 ALLOW_PHRASES = ["allow it", "remove it", "remove that", "stop avoiding it"]
-REPLACE_PHRASES = ["replace it", "replace cart", "replace the cart", "replace my cart"]
+REPLACE_PHRASES = [
+    "replace it", "replace cart", "replace the cart", "replace my cart", "badal do", "badal dijiye",
+    "बदल दो", "बदल दीजिए", "बदल दीजिये",
+]  # fmt: skip
 KEEP_PHRASES = ["keep it", "dont cancel", "dont cancel it", "dont clear it", "dont replace it"]
 KEEP_CART = [*KEEP_PHRASES, "cancel", "cancel it"]
 REFUSE_ORDER = [*CANCEL_PHRASES, "dont order", "dont order it", "do not order", "dont place it"]
@@ -47,14 +60,19 @@ EXTRA_NO = {
     "add_to_cart": KEEP_CART,
     "offer": ["none", "none of these", "none of them", "neither"],
 }
-POLITE_WORDS = {"please", "pls", "plz", "ji", "genie", "bhai", "yaar"}
+POLITE_WORDS = {"please", "pls", "plz", "ji", "genie", "bhai", "yaar", "प्लीज", "प्लीज़", "कृपया"}
+# Sounds and words people start with, mostly when they speak.
+OPENING_WORDS = {"um", "umm", "uh", "uhh", "er", "hmm", "oh", "hey", "sorry", "excuse", "me"}
 # "Say it again", but not "order it again".
 REPEAT_REQUEST = re.compile(
-    r"(?:(?:sorry|pardon) )?(?:(?:can|could|will|would) you )?"
+    r"(?:pardon )?(?:(?:can|could|will|would) you )?"
     r"(?:repeat(?: (?:it|that|this|them|those|the options))?(?: again| once more)?"
     r"|(?:say|read|tell me|show me)(?: (?:it|that|this|them|those|the options))? "
     r"(?:again|once more|one more time)"
-    r"|what did you say|come again|pardon"
+    r"|what did you (?:just )?say|what was that|come again|pardon"
+    r"|(?:kya|क्या) (?:bola|bole|boli|kaha|बोला|बोले|कहा)"
+    r"(?: (?:aapne|tumne|tune|आपने|तुमने))?(?: abhi| अभी)?"
+    r"|(?:aapne|tumne|आपने|तुमने) (?:kya|क्या) (?:bola|kaha|बोला|कहा)"
     r"|(?:phir se|fir se|dobara|ek baar phir) (?:bolo|boliye|batao|bataiye|dikhao)"
     r"|(?:फिर से|दोबारा) (?:बोलो|बोलिए|बताओ|बताइए|दिखाओ))"
 )
@@ -67,6 +85,37 @@ PROMISE = re.compile(
 )
 # "I'll add it once you confirm" rightly waits for the user.
 WAITS_FOR_USER = re.compile(r"\b(?:if|once|when|until|after you|unless|nothing)\b")
+# "Here are some options" with no dishes under it.
+CLAIMS_OPTIONS = re.compile(
+    r"\b(?:here (?:are|is)|i(?: have|['’]ve)? (?:found|picked)|these are)\b"
+    r"[^.!?]{0,60}\b(?:options?|dishes|choices|picks|ideas|alternatives)\b"
+    r"|\b(?:yeh|ye|yahan)\b[^.!?]{0,40}\boptions?\b[^.!?]{0,20}\bhain\b"
+)
+WANTS_ANOTHER = re.compile(
+    r"\b(?:something|anything|some|any|kuch|koi) (?:else|other|different|aur|alag)\b"
+    r"|\banother (?:one|dish|option|idea)\b|\bdifferent (?:one|dish|option)s?\b"
+    r"|\bother (?:options?|dish(?:es)?|ones?)\b|\b(?:dusra|doosra|dusri|doosri)\b"
+    r"|\baur (?:kuch|dikhao|batao)\b|कुछ और|दूसर"
+)
+# Wishes that name nothing to search on. The user should see options before the cart changes.
+WANTS_IDEAS = re.compile(
+    r"\b(?:hungry|bhook\w*|surprise me|show|suggest|ideas?|options|choices|dikha\w*)\b"
+    r"|\b(?:best|top|highest)[ -]rated\b|\bsomething (?:light|heavy|filling)\b"
+    r"|\bkuch (?:halka|light)\b|भूख|दिखा|हल्का"
+)
+NAMES_A_LIMIT = re.compile(r"\d|\border\b|\badd\b|\bmy usual\b|\bcart\b|ऑर्डर")
+ASKS_TO_REMOVE = re.compile(
+    r"\b(?:remove|delete|take (?:\w+ ){0,4}(?:out|off)|hata\w*|nikal\w*)\b|हटा|निकाल"
+)
+# "How long will it take?" or "hmm, not sure" leaves an order waiting.
+SIDE_QUESTION = re.compile(
+    r"\?|^(?:how|what|when|where|which|who|why|is|are|does|will|kya|kitn\w+|kab|kaun\w*)\b"
+    r"|\b(?:hmm+|not sure|let me think|one (?:sec|second|minute)|soch\w*)\b|कितन|कब|क्या|सोच"
+)
+ASKS_FOR_CHANGE = re.compile(
+    r"\b(?:add|change|swap|replace|remove|instead|want|get|give|order|make|show|cancel|cheaper|"
+    r"chahiye|hata\w*|badal\w*|dikha\w*)\b|चाहिए|हटा|बदल|दिखा"
+)
 CLEAR_EMOJI = set("👍👌✅✔🙏😊😀😃😄😋🤤🎉")
 
 
@@ -102,9 +151,49 @@ def read_reply(message: str, action: str) -> Literal["yes", "no"] | None:
     return None
 
 
+def is_weak_yes(message: str) -> bool:
+    """'Ok' may only mean 'I see', so it is not enough to place an order."""
+    words = [word for word in exact_words(message) if word not in POLITE_WORDS]
+    return contains_only(words, WEAK_YES_PHRASES)
+
+
 def asks_to_repeat(message: str) -> bool:
     words = [word for word in exact_words(message) if word not in POLITE_WORDS]
+    while words and words[0] in OPENING_WORDS:
+        words = words[1:]
     return bool(REPEAT_REQUEST.fullmatch(" ".join(words)))
+
+
+def asks_for_review(message: str) -> bool:
+    """The 'Review order' button in the cart sends these words."""
+    return " ".join(exact_words(message)) in ("review my order", "review order")
+
+
+def asks_to_cancel(message: str) -> bool:
+    words = [word for word in exact_words(message) if word not in POLITE_WORDS]
+    return contains_only(words, CANCEL_PHRASES)
+
+
+def is_side_question(message: str) -> bool:
+    text = message.lower().strip()
+    return bool(SIDE_QUESTION.search(text)) and not ASKS_FOR_CHANGE.search(text)
+
+
+def wants_another(message: str) -> bool:
+    return bool(WANTS_ANOTHER.search(message.lower()))
+
+
+def wants_ideas(message: str) -> bool:
+    text = message.lower()
+    return bool(WANTS_IDEAS.search(text)) and not NAMES_A_LIMIT.search(text)
+
+
+def asks_to_remove(message: str) -> bool:
+    return bool(ASKS_TO_REMOVE.search(message.lower()))
+
+
+def claims_options(answer: str) -> bool:
+    return bool(CLAIMS_OPTIONS.search(answer.lower()))
 
 
 def only_promises(answer: str) -> bool:

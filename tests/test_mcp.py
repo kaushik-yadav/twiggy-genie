@@ -401,3 +401,9 @@ async def test_no_onion_allows_only_jain_friendly_dishes(mcp_url, get_token):
         assert "may contain" in error["message"]
         menu = await user.call("get_menu", restaurant_id="R001")
         assert all(dish["jain_friendly"] == dish["can_order"] for dish in menu["dishes"])
+
+
+async def test_a_diet_saved_in_the_account_cannot_be_dropped(mcp_url, get_token):
+    async with connect(mcp_url, get_token(diet="veg")) as user:
+        error = await user.error("save_limits", remove_diet=True)
+        assert error["code"] == "SAVED_IN_ACCOUNT"

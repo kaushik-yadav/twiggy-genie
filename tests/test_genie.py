@@ -1,10 +1,12 @@
+from datetime import timedelta
+
 import pytest
 from sqlalchemy import select, update
 
 from backend.agent.cards import drop_other_sizes
 from backend.agent.llm import ModelReply, ModelRequest, ModelUnavailable, TextRestart, ask_model
 from backend.agent.loop import MAX_TOOL_CALLS, GenieTurn
-from backend.models import Chat, Confirmation, Restaurant, utc_now
+from backend.models import Chat, Confirmation, Order, Restaurant, utc_now
 from tests.genie_helpers import GenieUser
 
 ADD_DOSA = ("add_to_cart", {"dish_id": "D0001"})
@@ -160,7 +162,8 @@ async def test_cancelling_an_order_waits_for_a_yes(genie):
     await user.send("a dosa", [ADD_DOSA], [PREVIEW])
     placed = await user.send("yes")
     order_id = placed.cards[0]["order"]["order_id"]
-    turn = await user.send("cancel my order please", [("cancel_order", {"order_id": order_id})])
+    cancel = ("cancel_order", {"order_id": order_id})
+    turn = await user.send("I do not need that order any more", [cancel])
     assert card_types(turn) == ["action"]
     assert (await user.call("track_order"))["status"] != "CANCELLED"
     turn = await user.send("yes")
@@ -272,6 +275,52 @@ async def test_dishes_above_the_price_limit_cannot_be_offered(genie):
     turn = await user.send("something cheap", [cheap_search, menu, offer], "Sorry.")
     assert card_types(turn) == []
     assert "Above the user's limit" in turn.model.everything_shown()
+
+
+async def test_an_offer_says_what_was_checked_and_kept_out(genie):
+    user = genie(diet="veg", allergens=["peanut", "kiwi"])
+    found = await user.call("search_restaurants")
+    dish_id = found["restaurants"][0]["top_dishes"][0]["dish_id"]
+    offer = ("offer_dishes", {"message": "Try this", "dish_ids": [dish_id]})
+    turn = await user.send("something nice", [("search_restaurants", {}), offer])
+    safety = turn.cards[0]["safety"]
+    # No dish has a kiwi label, so nothing may be claimed about it.
+    assert (safety["diets"], safety["allergens"]) == (["veg"], ["peanut"])
+    assert safety["left_out_for_allergy"] == found["left_out_dishes"]["allergen_conflict"] > 0
+    assert safety["left_out_for_diet"] == found["left_out_dishes"]["diet_conflict"] > 0
+
+
+async def test_an_allergy_named_in_the_search_is_on_the_card(genie):
+    user = genie()
+    search = ("search_restaurants", {"exclude_allergens": ["soy"]})
+    found = await user.call("search_restaurants", exclude_allergens=["soy"])
+    dish_id = found["restaurants"][0]["top_dishes"][0]["dish_id"]
+    offer = ("offer_dishes", {"message": "Try this", "dish_ids": [dish_id]})
+    turn = await user.send("no soy please", [search, offer])
+    assert turn.cards[0]["safety"]["allergens"] == ["soy"]
+
+
+async def test_counts_of_two_searches_are_never_mixed(genie):
+    user = genie(allergens=["peanut"])
+    offer = ("offer_dishes", {"message": "Try these", "dish_ids": []})
+    dish_ids = []
+    for query in ("dosa", "rasmalai"):
+        found = await user.call("search_restaurants", query=query)
+        dish_ids.append(found["restaurants"][0]["top_dishes"][0]["dish_id"])
+    offer[1]["dish_ids"] = dish_ids
+    searches = [("search_restaurants", {"query": query}) for query in ("dosa", "rasmalai")]
+    turn = await user.send("a dosa and a rasmalai", [*searches, offer])
+    safety = turn.cards[0]["safety"]
+    assert safety["allergens"] == ["peanut"]
+    assert safety["left_out_for_allergy"] == safety["left_out_for_diet"] == 0
+
+
+async def test_a_preview_says_what_was_checked(genie):
+    user = genie(diet="veg", allergens=["peanut"])
+    turn = await user.send("a dosa", [ADD_DOSA], [PREVIEW])
+    safety = turn.cards[0]["safety"]
+    assert (safety["diets"], safety["allergens"]) == (["veg"], ["peanut"])
+    assert safety["left_out_for_allergy"] == 0
 
 
 async def test_choices_of_the_wrong_type_are_left_out(genie):
@@ -480,9 +529,8 @@ async def test_a_plain_no_to_offered_dishes_changes_nothing(genie):
 async def test_cancelling_shows_one_card(genie):
     user = genie()
     await user.send("a dosa", [ADD_DOSA], [PREVIEW])
-    order_id = (await user.send("yes")).cards[0]["order"]["order_id"]
-    cancel = ("cancel_order", {"order_id": order_id})
-    turn = await user.send("cancel my order", [("track_order", {})], [cancel])
+    await user.send("yes")
+    turn = await user.send("cancel my order")
     assert card_types(turn) == ["action"]
 
 
@@ -737,3 +785,153 @@ async def test_a_no_to_an_idea_in_words_does_not_bring_it_back(genie):
     # After a question, a no is an answer, so the model reads it.
     await user.send("something", "Do you want it spicy?")
     await user.send("no", "Mild it is.")
+
+
+@pytest.mark.parametrize("word", ["ok", "sure", "ठीक है"])
+async def test_a_bare_ok_asks_once_more(genie, word):
+    user = genie()
+    await user.send("a dosa", [ADD_DOSA], [PREVIEW])
+    turn = await user.send(word)
+    assert card_types(turn) == ["preview"]
+    assert await count_orders(user) == 0
+    assert card_types(await user.send("yes")) == ["order"]
+
+
+async def test_a_side_question_keeps_the_order_waiting(genie):
+    user = genie()
+    await user.send("a dosa", [ADD_DOSA], [PREVIEW])
+    turn = await user.send("how long will it take?", "About 20 minutes.")
+    assert card_types(turn) == ["preview"]
+    assert card_types(await user.send("yes")) == ["order"]
+
+
+async def test_hesitating_at_the_second_check_does_not_start_over(genie):
+    user = genie()
+    big = ("add_to_cart", {"dish_id": "D0001", "quantity": 20})
+    await user.send("20 dosas", [big], [PREVIEW])
+    await user.send("yes")
+    turn = await user.send("hmm not sure", "Take your time.")
+    assert turn.cards[0]["is_second_check"]
+    assert card_types(await user.send("yes")) == ["order"]
+
+
+async def test_another_wish_does_not_bring_the_order_back(genie):
+    user = genie()
+    await user.send("a dosa", [ADD_DOSA], [PREVIEW])
+    turn = await user.send("can you add a raita?", "They do not sell it.")
+    assert card_types(turn) == []
+    assert user.chat.pending is None
+
+
+async def test_a_delivered_order_is_not_confused_with_the_cart(genie, db):
+    user = genie()
+    await user.send("a dosa", [ADD_DOSA], [PREVIEW])
+    order_id = (await user.send("yes")).cards[0]["order"]["order_id"]
+    long_ago = utc_now() - timedelta(hours=2)
+    db.execute(update(Order).where(Order.id == order_id).values(placed_at=long_ago))
+    db.commit()
+    turn = await user.send("cancel it")
+    assert "already delivered" in turn.text
+    assert card_types(turn) == ["order"]
+
+
+async def test_the_last_dish_leaves_when_the_user_asks(genie):
+    user = genie()
+    limits = ("save_limits", {"max_total": 900, "exclude_allergens": ["peanut"]})
+    await user.send("a dosa, no peanuts, under 900", [limits, ADD_DOSA], [PREVIEW])
+    remove = ("update_cart_item", {"dish_id": "D0001", "quantity": 0})
+    turn = await user.send("remove the dosa", [("clear_cart", {})], [remove], "It is out.")
+    assert "Your cart is empty now." in turn.text
+    cart = await user.call("view_cart")
+    assert (cart["items"], cart["max_total"]) == ([], 900)
+    assert cart["applied_allergens"] == ["peanut"]
+
+
+async def test_a_diet_named_in_chat_can_be_dropped(genie):
+    user = genie()
+    await user.send("vegetarian today", [("save_limits", {"diet": "veg"})], "Noted.")
+    await user.send("chicken is fine", [("save_limits", {"remove_diet": True})], "Okay.")
+    assert (await user.call("view_cart"))["applied_diets"] == ["nonveg"]
+
+
+async def test_a_veg_dish_does_not_make_the_order_vegetarian(genie):
+    user = genie()
+    search = ("search_restaurants", {"query": "thali", "diet": "veg"})
+    turn = await user.send("मुझे एक वेज थाली चाहिए", [search], "Here is one.")
+    assert (await user.call("view_cart"))["applied_diets"] == ["nonveg"]
+    assert all(dish["veg_type"] == "veg" for dish in turn.seen_dishes.values())
+
+
+async def test_a_number_in_a_restaurant_name_is_not_a_price(genie):
+    user = genie()
+    limit = ("save_limits", {"max_total": 50})
+    turn = await user.send("a pani puri from Spice Point 50", [limit], "Looking good.")
+    assert "50 is part of a restaurant name" in turn.model.everything_shown()
+    assert (await user.call("view_cart"))["max_total"] is None
+
+
+async def test_an_allergy_nobody_named_is_doubted_once(genie):
+    user = genie()
+    save = ("save_limits", {"exclude_allergens": ["dairy"]})
+    turn = await user.send("so allergic to boring food, get me paneer", [save], "Sure thing.")
+    assert "does not seem to say" in turn.model.everything_shown()
+    assert (await user.call("view_cart"))["applied_allergens"] == []
+    # Words our list does not know, as in another language, still protect the user.
+    await user.send("paal saapida mudiyathu", [save], [save], "Noted.")
+    assert (await user.call("view_cart"))["applied_allergens"] == ["dairy"]
+
+
+async def test_a_friends_allergy_stays_for_this_order(genie):
+    user = genie()
+    remove = ("remove_allergy", {"allergens": ["gluten"]})
+    message = "my friend is allergic to gluten, not me"
+    turn = await user.send(message, [remove], "I will keep gluten out of this order.")
+    assert card_types(turn) == []
+    assert (await user.call("view_cart"))["applied_allergens"] == ["gluten"]
+
+
+async def test_vague_wishes_show_options_first(genie):
+    user = genie()
+    menu = ("get_menu", {"restaurant_id": "R001"})
+    offer = ("offer_dishes", {"message": "Some ideas", "dish_ids": ["D0001"], "portions": 1})
+    turn = await user.send("I'm hungry", [menu, ADD_DOSA], [offer])
+    assert card_types(turn) == ["offer"]
+    assert (await user.call("view_cart"))["items"] == []
+
+
+async def test_something_else_is_never_the_same_dish(genie):
+    user = genie()
+    await user.send("a dosa", [ADD_DOSA], [PREVIEW])
+    menu = ("get_menu", {"restaurant_id": "R001"})
+    same = ("offer_dishes", {"message": "Try this", "dish_ids": ["D0001"], "portions": 1})
+    turn = await user.send("something else", [PREVIEW], [menu, same], "There is nothing else.")
+    assert card_types(turn) == []
+    assert "saw these already" in turn.model.everything_shown()
+
+
+async def test_a_dish_named_in_words_can_be_added_later(genie):
+    user = genie()
+    menu = ("get_menu", {"restaurant_id": "R001"})
+    turn = await user.send("which dosa is quick?", [menu], "The Mysore Masala Dosa is quick.")
+    named = turn.chat.messages[-1]["named"]
+    assert named[0]["name"] == "Mysore Masala Dosa"
+    turn = await user.send("tell me more", "It is spicy.")
+    assert f"({named[0]['dish_id']})" in turn.model.everything_shown()
+
+
+async def test_choices_only_name_dishes_that_exist(genie):
+    ask = ("ask_user", {"question": "Which one?", "choices": ["Gulab Jamun", "Jalebi"]})
+    turn = await genie().send("something nice", [ask])
+    assert turn.cards == [{"type": "question", "choices": ["Gulab Jamun"]}]
+
+
+async def test_options_that_are_not_shown_are_taken_back(genie):
+    turn = await genie().send("safe food", "I found some safe options.", "Nothing fits.")
+    assert turn.text == "Nothing fits."
+
+
+async def test_the_review_button_needs_no_model(genie):
+    user = genie()
+    await user.call("add_to_cart", dish_id="D0001")
+    turn = await user.send("Review my order")
+    assert card_types(turn) == ["preview"]

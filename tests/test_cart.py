@@ -84,6 +84,27 @@ def test_allergens_named_in_chat_add_up_until_the_cart_is_cleared(sign_up):
     assert cleared.json()["applied_allergens"] == []
 
 
+def test_removing_all_dishes_keeps_every_limit(sign_up):
+    client = sign_up()
+    add(client, VEG_DISH, exclude_allergens=["peanut"], diet="veg")
+    assert client.post("/api/orders/preview", json={"max_total": 900}).status_code == 200
+    emptied = client.delete("/api/cart/items").json()
+    assert emptied["items"] == []
+    assert emptied["applied_diets"] == ["veg"]
+    assert emptied["applied_allergens"] == ["peanut"]
+    assert emptied["max_total"] == 900
+
+
+def test_a_preview_cannot_be_ordered_after_removing_all_dishes(sign_up):
+    client = sign_up()
+    add(client, VEG_DISH)
+    confirmation_id = client.post("/api/orders/preview", json={}).json()["confirmation_id"]
+    client.delete("/api/cart/items")
+    placed = client.post("/api/orders", json={"confirmation_id": confirmation_id})
+    assert placed.status_code == 409
+    assert client.get("/api/orders").json() == []
+
+
 def test_every_cart_change_makes_a_new_version(sign_up, db):
     client = sign_up()
     user_id = client.get("/api/me").json()["id"]
@@ -257,3 +278,20 @@ def test_web_and_mcp_token_share_one_cart(sign_up, new_client):
     assistant.headers["authorization"] = f"Bearer {token}"
     add(assistant, VEG_DISH)
     assert web.get("/api/cart").json()["total"] == 343
+
+
+def test_a_new_diet_in_the_account_replaces_the_one_from_chat(sign_up):
+    client = sign_up(diet="veg")
+    client.get("/api/restaurants", params={"diet": "jain"})
+    client.patch("/api/me", json={"diet": "nonveg"})
+    assert client.get("/api/cart").json()["applied_diets"] == ["nonveg"]
+
+
+def test_a_new_chat_drops_the_diet_and_price_but_no_allergy(sign_up):
+    client = sign_up()
+    dosa = {"dish_id": "D0001", "diet": "veg", "exclude_allergens": ["peanut"]}
+    client.post("/api/cart/items", json=dosa)
+    cart = client.delete("/api/cart/limits").json()
+    assert cart["applied_diets"] == ["nonveg"]
+    assert cart["applied_allergens"] == ["peanut"]
+    assert len(cart["items"]) == 1

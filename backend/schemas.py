@@ -86,6 +86,10 @@ def plain_text(max_length: int, min_length: int = 0):
     return Annotated[str, limits, AfterValidator(reject_control_characters)]
 
 
+def strip_spaces(value: object) -> object:
+    return value.strip() if isinstance(value, str) else value
+
+
 RecordId = plain_text(100)
 City = Annotated[str, AfterValidator(parse_city)]
 ProfileDiet = Annotated[str, AfterValidator(parse_profile_diet)]
@@ -96,7 +100,8 @@ AllergenName = plain_text(40)
 Allergens = Annotated[list[AllergenName], Field(max_length=20), AfterValidator(normalise_allergens)]
 ChatAllergens = Annotated[Allergens, BeforeValidator(read_list_text)]
 Budget = whole_number(1, 100_000)
-ShortText = plain_text(200, min_length=1)
+# Spaces go first, so a name or an address of only spaces is refused.
+ShortText = Annotated[plain_text(200, min_length=1), BeforeValidator(strip_spaces)]
 
 
 class StrictInput(BaseModel):
@@ -287,6 +292,11 @@ class SaveLimitsInput(ChatLimits):
     )
     remove_price_limit: bool = Field(
         default=False, description="True only when the user drops their price limit"
+    )
+    remove_diet: bool = Field(
+        default=False,
+        description="True only when the user drops a diet they named in chat, as in 'chicken is "
+        "fine now'. Send diet too when they name a new one",
     )
 
     @model_validator(mode="after")

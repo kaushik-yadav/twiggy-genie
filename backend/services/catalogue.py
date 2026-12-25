@@ -151,6 +151,16 @@ def is_cuisine(restaurant: Restaurant, cuisine: str) -> bool:
     return has_all_words(restaurant.cuisine, wanted)
 
 
+def match_either(dishes: list[Dish], query: str) -> list[Dish]:
+    """'Idli or dosa' finds both, because no dish has both names."""
+    parts = re.split(r"\b(?:or|ya)\b|या|/", query.lower())
+    if len(parts) < 2:
+        return []
+    vocabulary = menu_vocabulary(dishes)
+    wanted = [read_query(part, vocabulary).menu_words for part in parts]
+    return [dish for dish in dishes if any(has_all_words(dish.name, words) for words in wanted)]
+
+
 def match_query(dishes: list[Dish], query: str, meaning: QueryMeaning) -> list[Dish]:
     """Return the dishes a query names.
 
@@ -167,7 +177,7 @@ def match_query(dishes: list[Dish], query: str, meaning: QueryMeaning) -> list[D
         by_cuisine = [
             dish for dish in dishes if has_all_words(dish.restaurant.cuisine, meaning.menu_words)
         ]
-        return by_name or by_cuisine
+        return by_name or by_cuisine or match_either(dishes, query)
     if meaning.is_empty or meaning.unknown_words:
         return []
     return dishes

@@ -1,4 +1,5 @@
 from backend.agent.phrases import Phrases
+from backend.services.allergens import untracked_allergens
 
 DISH_FIELDS = (
     "dish_id", "name", "price", "veg_type", "spice_level", "allergens", "eta_minutes", "rating"
@@ -13,7 +14,7 @@ def rupees(amount: int) -> str:
     return f"Rs {amount:,}"
 
 
-def preview_card(preview: dict, phrases: Phrases) -> dict:
+def preview_card(preview: dict, phrases: Phrases, left_out: dict[str, int] | None = None) -> dict:
     """The order as the server sees it. The confirmation id is left out on purpose."""
     cart = {name: preview["cart"][name] for name in CART_FIELDS}
     question = phrases.get("ask_order", total=rupees(cart["total"]))
@@ -22,6 +23,7 @@ def preview_card(preview: dict, phrases: Phrases) -> dict:
         "cart": cart,
         "delivery_address": preview["delivery_address"],
         "warnings": preview["warnings"],
+        "safety": describe_safety(cart["applied_diets"], cart["applied_allergens"], left_out or {}),
         "question": question,
     }
 
@@ -47,8 +49,26 @@ def second_preview_card(card: dict, phrases: Phrases) -> dict:
     return {**card, "question": question, "is_second_check": True}
 
 
-def offer_card(dishes: list[dict]) -> dict:
-    return {"type": "offer", "dishes": dishes}
+def read_limits(body: dict) -> tuple[list[str], list[str]]:
+    """The diets and allergens that a search or a menu applied."""
+    if "applied_limits" in body:
+        return body["applied_limits"]["diets"], body["applied_limits"]["allergens"]
+    return body["applied_diets"], body["applied_allergens"]
+
+
+def describe_safety(diets: list[str], allergens: list[str], left_out: dict[str, int]) -> dict:
+    """What was checked, and how many dishes that kept out. Foods without labels are not claimed."""
+    unlabelled = untracked_allergens(allergens)
+    return {
+        "diets": [diet for diet in diets if diet not in ("nonveg", "vegan")],
+        "allergens": [name for name in allergens if name not in unlabelled],
+        "left_out_for_allergy": left_out.get("allergen_conflict", 0),
+        "left_out_for_diet": left_out.get("diet_conflict", 0),
+    }
+
+
+def offer_card(dishes: list[dict], safety: dict) -> dict:
+    return {"type": "offer", "dishes": dishes, "safety": safety}
 
 
 def question_card(choices: list[str]) -> dict:
@@ -65,11 +85,9 @@ def cancel_card(order: dict, phrases: Phrases) -> dict:
     return {"type": "action", "action": "cancel_order", "question": question}
 
 
-def clear_card() -> dict:
+def clear_card(phrases: Phrases) -> dict:
     """Say what happens to the allergies, because losing one is dangerous."""
-    question = "This empties your cart and forgets the diet and price limit named in this chat. "
-    question += "Your allergies stay on. Reply yes to clear it."
-    return {"type": "action", "action": "clear_cart", "question": question}
+    return {"type": "action", "action": "clear_cart", "question": phrases.get("ask_clear")}
 
 
 def remove_allergy_card(removed: list[str], still_avoided: list[str], phrases: Phrases) -> dict:
@@ -82,13 +100,15 @@ def name_foods(allergens: list[str]) -> str:
     return ", ".join(name.replace("_", " ") for name in allergens)
 
 
-def replace_card(dish: dict | None, quantity: int) -> dict:
-    name = "This dish"
+def replace_card(
+    dish: dict | None, quantity: int, old_restaurant: str | None, phrases: Phrases
+) -> dict:
+    name = phrases.get("new_dish")
     if dish:
-        price = rupees(dish["price"] * quantity)
-        name = f"{quantity} x {dish['name']} ({price}) from {dish['restaurant_name']}"
-    question = f"{name} is from another restaurant, and one order can only have one. "
-    question += "Reply yes to replace the dishes in your cart."
+        portions = f"{quantity} x {dish['name']} ({rupees(dish['price'] * quantity)})"
+        name = phrases.get("dish_from", dish=portions, restaurant=dish["restaurant_name"])
+    old = old_restaurant or phrases.get("old_restaurant")
+    question = phrases.get("ask_replace", old=old, dish=name)
     return {"type": "action", "action": "add_to_cart", "question": question}
 
 
@@ -96,13 +116,20 @@ def list_items(items: list[dict]) -> str:
     return ", ".join(f"{item['quantity']} x {item['name']}" for item in items)
 
 
-def describe_offer(dishes: list[dict]) -> str:
+def list_dishes(dishes: list[dict]) -> str:
+    """Enough about each dish to answer 'which of these is the cheapest?'."""
     lines = [
         f"{number}. {dish['name']} ({dish['dish_id']}) from {dish['restaurant_name']}, "
-        f"{rupees(dish['price'])}, spice {dish['spice_level']}"
+        f"{rupees(dish['price'])}, spice {dish['spice_level']}, {dish['eta_minutes']} minutes, "
+        f"rated {dish['rating']}, {dish['veg_type']}, "
+        f"contains {name_foods(dish['allergens']) or 'no listed allergens'}"
         for number, dish in enumerate(dishes, start=1)
     ]
-    return "Dishes shown to the user, in this order: " + "; ".join(lines)
+    return "; ".join(lines)
+
+
+def describe_offer(dishes: list[dict]) -> str:
+    return "Dishes shown to the user, in this order: " + list_dishes(dishes)
 
 
 def describe_card(card: dict) -> str:

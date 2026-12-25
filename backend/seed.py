@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from sqlalchemy import select, text
+from sqlalchemy import inspect, select, text
 from sqlalchemy.dialects.postgresql import insert
 
 from backend.database import SessionLocal, engine
@@ -38,19 +38,34 @@ def add_demo_users(db) -> None:
         create_user(db, email, DEMO_PASSWORD, "Demo User", profile, address)
 
 
+def change_table(statements: list[str]) -> None:
+    """Change a live table, or give up after 5 seconds. Waiting longer would block every order."""
+    with engine.begin() as connection:
+        connection.execute(text("set local lock_timeout = '5s'"))
+        for statement in statements:
+            connection.execute(text(statement))
+
+
 def add_new_columns() -> None:
     """Add columns that were introduced after the live tables were created."""
-    with engine.begin() as connection:
-        for column in ("max_total", "searched_price"):
-            connection.execute(text(f"alter table carts add column if not exists {column} integer"))
+    existing = {column["name"] for column in inspect(engine).get_columns("carts")}
+    missing = [name for name in ("max_total", "searched_price") if name not in existing]
+    if missing:
+        change_table([f"alter table carts add column {name} integer" for name in missing])
 
 
 def allow_genie_tokens() -> None:
     """Let older databases store the token type that Genie uses."""
-    rule = "check (kind in ('session', 'mcp', 'genie'))"
-    with engine.begin() as connection:
-        connection.execute(text("alter table access_tokens drop constraint if exists kind_known"))
-        connection.execute(text(f"alter table access_tokens add constraint kind_known {rule}"))
+    rules = inspect(engine).get_check_constraints("access_tokens")
+    if any(rule["name"] == "kind_known" and "genie" in rule["sqltext"] for rule in rules):
+        return
+    new_rule = "check (kind in ('session', 'mcp', 'genie'))"
+    change_table(
+        [
+            "alter table access_tokens drop constraint if exists kind_known",
+            f"alter table access_tokens add constraint kind_known {new_rule}",
+        ]
+    )
 
 
 def seed() -> None:

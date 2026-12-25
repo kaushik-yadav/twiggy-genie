@@ -60,6 +60,8 @@ export function useVoice(onHeard: (text: string) => void) {
   const [level, setLevel] = useState(0)
   const [problem, setProblem] = useState('')
   const recording = useRef<Recording | null>(null)
+  // Counts up on Cancel, so an answer that comes later is ignored.
+  const attempt = useRef(0)
   const isSupported = 'MediaRecorder' in window && Boolean(navigator.mediaDevices)
 
   const end = useCallback((isCancelled: boolean) => {
@@ -87,15 +89,17 @@ export function useVoice(onHeard: (text: string) => void) {
   }, [end])
 
   async function send(audio: Blob): Promise<void> {
+    const mine = attempt.current
+    const isOver = () => isGone.current || mine !== attempt.current
     try {
       const text = await writeDown(audio)
-      if (isGone.current) return
+      if (isOver()) return
       if (text) onHeard(text)
       else setProblem('I did not hear any words. Try again.')
     } catch (error) {
-      setProblem(describeProblem(error))
+      if (!isOver()) setProblem(describeProblem(error))
     } finally {
-      setStage('idle')
+      if (!isOver()) setStage('idle')
     }
   }
 
@@ -134,11 +138,14 @@ export function useVoice(onHeard: (text: string) => void) {
     preparePlayer()
     setProblem('')
     setStage('starting')
+    attempt.current += 1
+    const mine = attempt.current
+    const isOver = () => isGone.current || mine !== attempt.current
     let stream: MediaStream | null = null
     try {
       const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
       stream = await navigator.mediaDevices.getUserMedia({ audio })
-      if (isGone.current) {
+      if (isOver()) {
         stopMicrophone(stream)
         return
       }
@@ -159,11 +166,19 @@ export function useVoice(onHeard: (text: string) => void) {
       setStage('listening')
     } catch (error) {
       stopMicrophone(stream)
+      if (isOver()) return
       recording.current = null
       setStage('idle')
       setProblem(describeProblem(error))
     }
   }
+
+  function cancel(): void {
+    attempt.current += 1
+    end(true)
+    setStage('idle')
+  }
+  const clearProblem = useCallback(() => setProblem(''), [])
 
   return {
     isSupported,
@@ -173,6 +188,7 @@ export function useVoice(onHeard: (text: string) => void) {
     problem,
     start,
     finish: () => end(false),
-    cancel: () => end(true),
+    cancel,
+    clearProblem,
   }
 }
