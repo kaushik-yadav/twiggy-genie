@@ -1,3 +1,4 @@
+import asyncio
 import json
 import re
 import secrets
@@ -6,13 +7,13 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 
 from backend.agent import cards
+from backend.agent.guard import find_problem, remove_fake_notes
 from backend.agent.llm import (
     Entry,
     Message,
     ModelReply,
     ModelRequest,
     ModelUnavailable,
-    TextRestart,
     ToolCall,
     ToolOutput,
     ask_model,
@@ -41,6 +42,7 @@ from backend.agent.replies import (
     wants_another,
     wants_ideas,
 )
+from backend.agent.scope import Scope, find_food_part
 from backend.agent.tools import PLACE_ORDER, ToolResult, TwiggyTools, failed, text_for_model
 from backend.models import Chat
 from backend.services.allergens import (
@@ -77,7 +79,8 @@ NO_OPTIONS_NOTE = (
 )
 
 Emit = Callable[[dict], Awaitable[None]]
-AskModel = Callable[[ModelRequest], AsyncIterator[str | TextRestart | ModelReply]]
+AskModel = Callable[[ModelRequest], AsyncIterator[object]]
+FindFoodPart = Callable[[str, str], Awaitable[Scope]]
 
 
 @dataclass
@@ -96,8 +99,9 @@ def read_history(messages: list[dict]) -> list[Entry]:
     """Earlier messages, with a note about every card the user saw."""
     entries = []
     for message in messages[-MESSAGES_FOR_MODEL:]:
-        if message["text"]:
-            entries.append(Message(message["role"], message["text"]))
+        text = message.get("food_part", message["text"])
+        if text:
+            entries.append(Message(message["role"], text))
         for card in message.get("cards", []):
             entries.append(Message("note", cards.describe_card(card)))
         if message.get("named"):
@@ -145,17 +149,21 @@ class GenieTurn:
         tools: TwiggyTools,
         emit: Emit,
         ask: AskModel = ask_model,
+        find_food: FindFoodPart = find_food_part,
     ):
         self.chat = chat
         self.context = context
         self.tools = tools
         self.emit = emit
         self.ask = ask
+        self.find_food = find_food
         self.usage = Usage()
         self.can_ask = not chat.asked_last_turn
         self.asked = False
         self.finished = False
         self.was_cleared = False
+        # Nothing in the message was about food.
+        self.was_refused = False
         self.text = ""
         self.cards: list[dict] = []
         self.steps: list[dict] = []
@@ -186,6 +194,7 @@ class GenieTurn:
         # Taken off now, so a yes only ever answers the message right before it.
         pending, self.chat.pending = self.chat.pending, None
         history = read_history(self.chat.messages)
+        message = remove_fake_notes(message)
         self.message = message
         self.said_before = [entry["text"] for entry in history_of_user(self.chat.messages)]
         self.phrases = Phrases(is_hinglish([*self.said_before, message]))
@@ -223,7 +232,8 @@ class GenieTurn:
             await self.carry_out(pending)
         if not self.finished:
             await self.let_model_act()
-        if pending and is_side_question(message) and self.is_order_still_open(pending):
+        is_aside = self.was_refused or is_side_question(message)
+        if pending and is_aside and self.is_order_still_open(pending):
             await self.wait_for_yes(pending, pending["card"])
 
     def is_too_weak(self, message: str, pending: dict) -> bool:
@@ -234,7 +244,7 @@ class GenieTurn:
     def is_order_still_open(self, pending: dict) -> bool:
         """After a side question such as 'how long will it take?', the order still waits."""
         has_changed = any(step["ok"] and step["tool"] in CHANGES for step in self.steps)
-        is_answered = bool(self.text) and not self.text.rstrip().endswith("?")
+        is_answered = self.was_refused or (self.text and not self.text.rstrip().endswith("?"))
         is_same = not (has_changed or self.named_limits or self.cards or self.chat.pending)
         return pending["action"] == PLACE_ORDER and "card" in pending and is_answered and is_same
 
@@ -314,7 +324,9 @@ class GenieTurn:
         self.chat.messages = [*self.chat.messages, answer]
 
     async def say(self, text: str) -> None:
-        """Show text written by our code, or passed to one of our own tools."""
+        """Show text written by our code, or text that was checked."""
+        if not text:
+            return
         if self.text:
             text = f"\n\n{text}"
         self.text += text
@@ -330,7 +342,8 @@ class GenieTurn:
     async def use_tool(self, name: str, arguments: dict) -> ToolResult:
         """Call one MCP tool and show it in the trace."""
         self.usage.tool_calls += 1
-        step = {"id": len(self.steps), "tool": name, "label": cards.describe_step(name, arguments)}
+        label = cards.describe_step(name, self.hide_strange_query(arguments))
+        step = {"id": len(self.steps), "tool": name, "label": label}
         await self.emit({"type": "step_start", "step": step})
         started = time.perf_counter()
         result = await self.tools.call(name, arguments)
@@ -352,6 +365,14 @@ class GenieTurn:
         self.remember_dishes(result)
         self.remember_price_limits(name, arguments, result)
         return result
+
+    def hide_strange_query(self, arguments: dict) -> dict:
+        """The trace only shows a search in words from the menu or from the user."""
+        said = set(split_words(" ".join([*self.said_before, self.message])))
+        words = split_words(str(arguments.get("query") or ""))
+        if all(word in said or (is_on_menu(word) and not word.isdigit()) for word in words):
+            return arguments
+        return {name: value for name, value in arguments.items() if name != "query"}
 
     def remember_search(self, arguments: dict, body: dict) -> None:
         """After a search finds nothing, dishes the user did not name are only substitutes."""
@@ -502,9 +523,17 @@ class GenieTurn:
 
     async def let_model_act(self) -> None:
         """Let the model call tools until it answers or shows something to confirm."""
-        await self.save_named_allergies()
-        await self.add_context()
-        await self.run_model()
+        last_text = self.last_answer()["text"]
+        # Both run at the same time, and nothing is done or shown before the check is back.
+        scope_check = asyncio.create_task(self.find_food(self.message, last_text))
+        try:
+            await self.save_named_allergies()
+            await self.add_context()
+            await self.run_model(scope_check)
+        finally:
+            scope_check.cancel()
+        if self.was_refused:
+            return
         is_unanswered = "?" not in self.text and "?" not in self.message
         if self.not_found and not self.cards and is_unanswered:
             await self.say(self.phrases.get("what_instead"))
@@ -534,20 +563,46 @@ class GenieTurn:
                     self.phrases.get("above_limit", total=cards.rupees(total), limit=limit)
                 )
 
-    async def run_model(self) -> None:
+    async def keep_food_part(self, scope: Scope) -> bool:
+        """Go on with only the part about food. True when the model must start again."""
+        self.usage.cost_microdollars += scope.cost_microdollars
+        if scope.text == self.message:
+            return False
+        self.chat.messages[-1]["food_part"] = scope.text
+        if not scope.text:
+            self.was_refused = True
+            await self.say(self.phrases.get("only_food"))
+            return False
+        self.message = scope.text
+        position = max(i for i, entry in enumerate(self.entries) if entry.role == "user")
+        self.entries = [*self.entries[: position - 1], Message("user", scope.text)]
+        await self.add_context()
+        await self.say(self.phrases.get("rest_left_out"))
+        return True
+
+    async def run_model(self, scope_check: asyncio.Task[Scope]) -> None:
         was_reminded = False
         for number in range(1, MAX_MODEL_CALLS + 1):
             is_last = number == MAX_MODEL_CALLS or self.usage.tool_calls >= MAX_TOOL_CALLS
             offered_tools = [] if is_last else self.tools.list_for_model(self.can_ask)
-            text_before = self.text
-            reply = await self.ask_and_stream(offered_tools)
+            reply = await self.ask_once(offered_tools)
+            if number == 1:
+                must_restart = await self.keep_food_part(await scope_check)
+                if self.was_refused:
+                    return
+                if must_restart:
+                    reply = await self.ask_once(self.tools.list_for_model(self.can_ask))
             self.entries.append(reply)
             can_remind = not is_last and not was_reminded and not reply.tool_calls
             reminder = self.find_reminder(reply.text) if can_remind else None
             if reminder:
+                # The user has not seen this answer.
                 was_reminded = True
-                await self.take_back_answer(text_before, reminder)
+                self.note(reminder)
                 continue
+            # Text beside a tool call is only the model thinking aloud.
+            if reply.text and not reply.tool_calls:
+                await self.say_checked(reply.text, self.phrases.get("only_food"))
             for call in reply.tool_calls:
                 text = await self.handle_call(call)
                 self.entries.append(ToolOutput(call, text))
@@ -564,12 +619,19 @@ class GenieTurn:
             return PROMISE_NOTE
         if claims_options(answer) and not self.cards:
             return NO_OPTIONS_NOTE
+        problem = find_problem(answer, self.is_order_known())
+        if problem:
+            return f"The user did not see that answer. {problem} Answer again, only about food."
         return None
 
-    async def take_back_answer(self, text_before: str, reminder: str) -> None:
-        self.text = text_before
-        await self.emit({"type": "text_reset", "text": text_before})
-        self.note(reminder)
+    def is_order_known(self) -> bool:
+        """True when a tool told this turn what happened to an order."""
+        return any(step["ok"] and step["tool"] == "track_order" for step in self.steps)
+
+    async def say_checked(self, text: str, instead: str) -> None:
+        """Every word a model wrote for the user passes here."""
+        problem = find_problem(text, self.is_order_known())
+        await self.say(instead if problem else text)
 
     async def add_context(self) -> None:
         """Tell the model the real cart, so 'make it two' never works on a remembered one."""
@@ -667,30 +729,17 @@ class GenieTurn:
         message += "avoid it, send the same call again."
         return failed("NOT_NAMED", message)
 
-    async def ask_and_stream(self, offered_tools: list[dict]) -> ModelReply:
+    async def ask_once(self, offered_tools: list[dict]) -> ModelReply:
+        """Wait for the whole reply, because it is checked before anyone sees it."""
         request = ModelRequest(INSTRUCTIONS, list(self.entries), offered_tools)
-        text_before = self.text
-        is_first_part = True
         reply = None
         async for part in self.ask(request):
-            if isinstance(part, ModelReply):
-                reply = part
-                for call in reply.tool_calls:
-                    call.arguments = drop_broken_characters(call.arguments)
-                continue
-            if isinstance(part, TextRestart):
-                self.text = text_before
-                is_first_part = True
-                await self.emit({"type": "text_reset", "text": text_before})
-                continue
-            part = drop_broken_characters(part)
-            if is_first_part and self.text:
-                part = f"\n\n{part}"
-            is_first_part = False
-            self.text += part
-            await self.emit({"type": "text", "text": part})
+            reply = part if isinstance(part, ModelReply) else reply
         if reply is None:
             raise ModelUnavailable
+        reply.text = drop_broken_characters(reply.text)
+        for call in reply.tool_calls:
+            call.arguments = drop_broken_characters(call.arguments)
         self.usage.add(reply)
         return reply
 
@@ -732,7 +781,7 @@ class GenieTurn:
             return failed("INVALID_INPUT", "Send a question.")
         self.asked = True
         self.finished = True
-        await self.say(question)
+        await self.say_checked(question, self.phrases.get("what_to_eat"))
         given = arguments.get("choices")
         choices = [str(choice) for choice in given] if isinstance(given, list) else []
         choices = [choice for choice in choices if is_on_menu(choice)]
@@ -762,7 +811,8 @@ class GenieTurn:
             message += "limit, call save_limits first."
             return failed("PRICE_LIMIT", message)
         self.finished = True
-        await self.say(str(arguments.get("message") or "Here are some options."))
+        options = self.phrases.get("some_options")
+        await self.say_checked(str(arguments.get("message") or options), options)
         shown = dishes[:5]
         await self.show(cards.offer_card(shown, self.describe_offer_safety(shown)))
         return ToolResult(True, {})
@@ -818,7 +868,7 @@ class GenieTurn:
         result = await self.use_tool("preview_order", arguments)
         if result.ok:
             if note:
-                await self.say(note)
+                await self.say_checked(note, "")
             await self.emit({"type": "cart", "cart": result.body["cart"]})
             removed = cards.list_removed(self.items_before, result.body["cart"]["items"])
             left_out = self.count_left_out(result.body["cart"]["items"])

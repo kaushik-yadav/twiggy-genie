@@ -8,11 +8,13 @@ YES_PHRASES = [
     "yes do", "yes do it", "yes do that", "absolutely", "of course", "definitely",
     "haan", "haa", "han", "haanji", "theek hai", "thik hai", "kar do", "kardo", "karo", "kar de",
     "kar dijiye", "kar dijie", "kardijiye", "bilkul", "pakka",
-    "हाँ", "हां", "जी", "ठीक है", "कर दो", "कर दे", "करो", "कर दीजिए", "कर दीजिये", "बिल्कुल",
+    "हाँ", "हां", "ठीक है", "कर दो", "कर दे", "करो", "कर दीजिए", "कर दीजिये", "बिल्कुल",
     "बिलकुल", "पक्का", "येस", "यस", "ओके",
 ]  # fmt: skip
 # Said to anything, so on their own they never spend money.
 WEAK_YES_PHRASES = ["ok", "okay", "sure", "theek hai", "thik hai", "ठीक है", "ओके"]
+# Fine alone, but 'yeah, sure...' can be sarcasm.
+WEAK_WITH_OTHERS = [*WEAK_YES_PHRASES, "yeah"]
 NO_PHRASES = [
     "no", "nope", "nah", "wait", "actually no", "no thanks", "not now", "stop", "leave it",
     "dont", "do not", "dont do it", "nahi", "nahin", "nai", "mat karo", "rehne do", "abhi nahi",
@@ -60,7 +62,10 @@ EXTRA_NO = {
     "add_to_cart": KEEP_CART,
     "offer": ["none", "none of these", "none of them", "neither"],
 }
-POLITE_WORDS = {"please", "pls", "plz", "ji", "genie", "bhai", "yaar", "प्लीज", "प्लीज़", "कृपया"}
+# 'जी' alone is often only 'pardon?', so it is polite and not a yes.
+POLITE_WORDS = {
+    "please", "pls", "plz", "ji", "जी", "genie", "bhai", "yaar", "प्लीज", "प्लीज़", "कृपया"
+}  # fmt: skip
 # Sounds and words people start with, mostly when they speak.
 OPENING_WORDS = {"um", "umm", "uh", "uhh", "er", "hmm", "oh", "hey", "sorry", "excuse", "me"}
 # "Say it again", but not "order it again".
@@ -116,7 +121,10 @@ ASKS_FOR_CHANGE = re.compile(
     r"\b(?:add|change|swap|replace|remove|instead|want|get|give|order|make|show|cancel|cheaper|"
     r"chahiye|hata\w*|badal\w*|dikha\w*)\b|चाहिए|हटा|बदल|दिखा"
 )
-CLEAR_EMOJI = set("👍👌✅✔🙏😊😀😃😄😋🤤🎉")
+CLEAR_EMOJI = set("👍👌✅✔🙏😊😀😃😄😋🤤🎉🏻🏼🏽🏾🏿")
+# With the two invisible characters that join Hindi letters.
+CLEAR_MARKS = set(" \n.,!।'’-\u200c\u200d") | CLEAR_EMOJI
+SMILEY = re.compile(r"[:;]-?\)")
 
 
 def exact_words(message: str) -> list[str]:
@@ -127,9 +135,10 @@ def exact_words(message: str) -> list[str]:
 
 
 def has_doubt(message: str) -> bool:
-    """A question, or any emoji that is not clearly positive, may change what the words mean."""
-    emoji = {char for char in message if unicodedata.category(char) == "So"}
-    return "?" in message or not emoji <= CLEAR_EMOJI
+    """Any other mark, such as '?', '¬' or a quote, may change what the words mean."""
+    text = SMILEY.sub("", unicodedata.normalize("NFKC", message))
+    marks = {char for char in text if unicodedata.category(char)[0] not in "LMN"}
+    return not marks <= CLEAR_MARKS
 
 
 def contains_only(words: list[str], phrases: list[str]) -> bool:
@@ -154,7 +163,7 @@ def read_reply(message: str, action: str) -> Literal["yes", "no"] | None:
 def is_weak_yes(message: str) -> bool:
     """'Ok' may only mean 'I see', so it is not enough to place an order."""
     words = [word for word in exact_words(message) if word not in POLITE_WORDS]
-    return contains_only(words, WEAK_YES_PHRASES)
+    return words != ["yeah"] and contains_only(words, WEAK_WITH_OTHERS)
 
 
 def asks_to_repeat(message: str) -> bool:

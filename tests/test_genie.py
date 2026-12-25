@@ -749,7 +749,6 @@ async def test_a_promise_is_replaced_by_the_action(genie):
     turn = await user.send("the cheapest dosa", promise, [ADD_DOSA], [PREVIEW])
     assert card_types(turn) == ["preview"]
     assert "look up" not in turn.text
-    assert {"type": "text_reset", "text": ""} in turn.events
 
     # Reminded only once, so a turn can never go round in circles.
     turn = await user.send("another one", promise, promise)
