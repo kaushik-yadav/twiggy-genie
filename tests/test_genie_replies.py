@@ -1,0 +1,119 @@
+import re
+
+import pytest
+from google.genai import types
+
+from backend.agent.llm import (
+    OPENAI_PRICE,
+    Message,
+    ModelReply,
+    ToolCall,
+    ToolOutput,
+    cost_in_microdollars,
+    gemini_contents,
+)
+from backend.agent.phrases import PHRASES, is_hinglish
+from backend.agent.replies import read_reply
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "yes", "Yes!", "YES PLEASE", "yes, place the order.", "ok", "go ahead", "haan ji",
+        "haan, order kar do", "haan order karo", "confirm order", "yes order",
+        "haanji", "हाँ", "yes 👍", "Yes, please place it", "confirm",
+    ],
+)  # fmt: skip
+def test_clear_yes(message):
+    assert read_reply(message, "place_order") == "yes"
+
+
+@pytest.mark.parametrize("message", ["no", "No thanks", "don't", "nahi", "cancel", "not now"])
+def test_clear_no(message):
+    assert read_reply(message, "place_order") == "no"
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "yes but make it two", "yes?", "yes, and add naan", "yes no", "no yes", "yesterday",
+        "ha ha ha", "", "👍", "please", "yes 2", "not yes", "yes if it has no peanuts",
+        "say yes", "ok 👎", "do kar do", "\"yes\" is what he said", "yes\u200bno", "y",
+    ],
+)  # fmt: skip
+def test_anything_more_is_not_a_yes_or_no(message):
+    assert read_reply(message, "place_order") is None
+
+
+@pytest.mark.parametrize(
+    ("message", "action", "expected"),
+    [
+        ("cancel it", "cancel_order", "yes"),
+        ("yes cancel it", "cancel_order", "yes"),
+        ("haan cancel kar do", "cancel_order", "yes"),
+        ("dont cancel it", "cancel_order", "no"),
+        ("order it", "cancel_order", None),
+        ("place the order", "cancel_order", None),
+        ("cancel the order", "place_order", "no"),
+        ("clear it", "clear_cart", "yes"),
+        ("cancel", "clear_cart", "no"),
+        ("cancel it", "add_to_cart", "no"),
+        ("han ji", "place_order", "yes"),
+        ("theek hai ji", "place_order", "yes"),
+        ("yes thanks", "place_order", "yes"),
+        ("ok thanks", "place_order", None),
+        ("ok ✋", "place_order", None),
+        ("sure 🙅", "place_order", None),
+        ("yes 🙏", "place_order", "yes"),
+        ("order it", "clear_cart", None),
+        ("replace it", "add_to_cart", "yes"),
+        ("yes", "add_to_cart", "yes"),
+    ],
+)
+def test_words_are_read_for_the_action_they_answer(message, action, expected):
+    assert read_reply(message, action) == expected
+
+
+def test_the_backup_model_never_sees_tool_calls_in_its_own_voice():
+    """Otherwise it copies them and writes its next tool call as plain text."""
+    call = ToolCall("call-1", "add_to_cart", {"dish_id": "D0001"})
+    reply = ModelReply("", [call], "openai", raw=[])
+    entries = [Message("user", "a dosa"), reply, ToolOutput(call, "added")]
+    contents = gemini_contents(entries)
+    assert [content.role for content in contents] == ["user", "user", "user"]
+
+
+def test_the_backup_model_gets_real_answers_to_its_own_calls():
+    calls = [ToolCall(f"gemini-{number}", "view_cart", {}) for number in range(2)]
+    reply = ModelReply("", calls, "gemini", raw=types.Content(role="model", parts=[]))
+    contents = gemini_contents([reply, *[ToolOutput(call, "empty") for call in calls]])
+    assert [content.role for content in contents] == ["model", "user"]
+    assert len(contents[1].parts) == 2
+
+
+def test_cost_counts_cached_tokens_at_their_own_price():
+    cost = cost_in_microdollars(OPENAI_PRICE, fresh=1_000_000, cached=1_000_000, output=1_000_000)
+    assert cost == 100_000 + 10_000 + 500_000
+
+
+@pytest.mark.parametrize(
+    ("messages", "expected"),
+    [
+        (["kuch teekha mangwa do"], True),
+        (["aaj sirf veg khana hai"], True),
+        (["मुझे डोसा चाहिए"], True),
+        (["mujhe dosa chahiye", "yes"], True),
+        (["mujhe dosa chahiye", "make it two please"], False),
+        (["paneer butter masala"], False),
+        (["yes"], False),
+        ([], False),
+    ],
+)
+def test_the_language_follows_the_newest_telling_message(messages, expected):
+    assert is_hinglish(messages) == expected
+
+
+@pytest.mark.parametrize("name", PHRASES)
+def test_both_languages_use_the_same_values(name):
+    english, hinglish = (set(re.findall(r"{(\w+)}", text)) for text in PHRASES[name])
+    assert english == hinglish

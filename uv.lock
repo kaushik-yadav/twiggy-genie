@@ -1459,6 +1459,7 @@ dependencies = [
     { name = "email-validator" },
     { name = "fastapi" },
     { name = "google-genai" },
+    { name = "httpx2" },
     { name = "mcp" },
     { name = "openai" },
     { name = "psycopg", extra = ["binary"] },
@@ -1473,6 +1474,7 @@ dev = [
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "pytest-xdist" },
+    { name = "python-dotenv" },
     { name = "ruff" },
 ]
 
@@ -1482,6 +1484,7 @@ requires-dist = [
     { name = "email-validator", specifier = "==2.4.0" },
     { name = "fastapi", specifier = "==0.168.4" },
     { name = "google-genai", specifier = "==3.12.0" },
+    { name = "httpx2", specifier = "==2.18.1" },
     { name = "mcp", specifier = "==2.4.0" },
     { name = "openai", specifier = "==3.74.1" },
     { name = "psycopg", extras = ["binary"], specifier = "==3.3.10" },
@@ -1496,6 +1499,7 @@ dev = [
     { name = "pytest", specifier = "==9.2.0" },
     { name = "pytest-asyncio", specifier = "==1.5.0" },
     { name = "pytest-xdist", specifier = "==3.8.0" },
+    { name = "python-dotenv", specifier = "==1.2.4" },
     { name = "ruff", specifier = "==0.17.8" },
 ]
 

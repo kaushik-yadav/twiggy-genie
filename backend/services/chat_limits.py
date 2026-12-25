@@ -1,0 +1,92 @@
+from sqlalchemy.orm import Session
+
+from backend.config import get_settings
+from backend.errors import TwiggyError
+from backend.models import User
+from backend.services.accounts import DEMO_EMAILS
+from backend.services.rate_limit import (
+    Limit,
+    count_attempt,
+    count_together,
+    reject_if_limit_reached,
+    seconds_left,
+)
+
+MINUTE = 60
+HOUR = 3600
+DAY = 86_400
+WINDOW_NAMES = {MINUTE: "a minute", HOUR: "an hour", DAY: "a day"}
+
+PER_PERSON = {MINUTE: 10, HOUR: 40, DAY: 60}
+PER_IP = {MINUTE: 20, HOUR: 60, DAY: 120}
+# The demo passwords are public, so these accounts share a smaller pool.
+DEMO_MESSAGES_PER_DAY = 300
+JUDGE_MESSAGES_PER_DAY = 300
+SITE_MESSAGES_PER_DAY = 1000
+SITE_MICRODOLLARS_PER_DAY = 2_000_000
+SPEND_KEY = "genie-spend"
+
+
+def is_judge(user: User) -> bool:
+    """Strangers can use up the shared messages and money, but must not lock the judges out."""
+    return user.email == get_settings().judge_email.lower()
+
+
+def personal_limits(user: User, ip: str) -> list[Limit]:
+    """Keys come from the login and from Vercel, so nothing the browser sends can change them."""
+    # Visitors on a shared account are told apart by IP, so one cannot block the others.
+    person = f"demo:{ip}" if user.email in DEMO_EMAILS else user.id
+    if is_judge(user):
+        person = f"judge:{ip}"
+    limits = [Limit(f"genie-user:{person}", count, window) for window, count in PER_PERSON.items()]
+    limits += [Limit(f"genie-ip:{ip}", count, window) for window, count in PER_IP.items()]
+    return limits
+
+
+def shared_limits(user: User) -> list[Limit]:
+    if is_judge(user):
+        # Its own pool, so a leaked password cannot run up the bill either.
+        return [Limit("genie-judge", JUDGE_MESSAGES_PER_DAY, DAY)]
+    limits = [Limit("genie-site", SITE_MESSAGES_PER_DAY, DAY)]
+    if user.email in DEMO_EMAILS:
+        limits.append(Limit("genie-demo", DEMO_MESSAGES_PER_DAY, DAY))
+    return limits
+
+
+def describe_wait(seconds: int) -> str:
+    if seconds < 90:
+        return f"{seconds} seconds"
+    if seconds < 90 * MINUTE:
+        return f"{round(seconds / MINUTE)} minutes"
+    return f"{round(seconds / HOUR)} hours"
+
+
+def refuse(limit: Limit, message: str) -> None:
+    wait = seconds_left(limit)
+    message = f"{message} Please try again in {describe_wait(wait)}."
+    raise TwiggyError("RATE_LIMITED", message, 429, {"retry_after_seconds": wait})
+
+
+def count_message(db: Session, user: User, ip: str) -> None:
+    """Count a message before any model runs, and refuse it when a limit is passed."""
+    spending = Limit(SPEND_KEY, SITE_MICRODOLLARS_PER_DAY, DAY)
+    try:
+        if not is_judge(user):
+            reject_if_limit_reached(db, SPEND_KEY, SITE_MICRODOLLARS_PER_DAY, DAY)
+    except TwiggyError:
+        refuse(spending, "Genie has answered all the messages it can today.")
+    personal = personal_limits(user, ip)
+    passed = count_together(db, personal, shared_limits(user))
+    if not passed:
+        return
+    passed_personal = [limit for limit in passed if limit in personal]
+    if not passed_personal:
+        refuse(passed[0], "Genie has answered all the messages it can today.")
+    longest = max(passed_personal, key=lambda limit: limit.window_seconds)
+    window = WINDOW_NAMES[longest.window_seconds]
+    refuse(longest, f"You have reached the limit of {longest.count} messages {window}.")
+
+
+def record_spend(db: Session, microdollars: int) -> None:
+    if microdollars > 0:
+        count_attempt(db, SPEND_KEY, DAY, amount=microdollars)
