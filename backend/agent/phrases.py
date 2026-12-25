@@ -8,6 +8,63 @@ PHRASES = {
         "Done! Your order from {restaurant} is placed.",
         "Ho gaya! {restaurant} se aapka order place ho gaya.",
     ),
+    "say_yes_clearly": (
+        "Just to be sure: say yes, or tap the button, and I will place this order.",
+        "Ek baar pakka kar lein: haan boliye ya button dabaiye, tab main order karunga.",
+    ),
+    "not_sent_again": (
+        "Okay, I will not send it again. Please check Past orders to see if it went through the "
+        "first time.",
+        "Theek hai, main dobara nahi bhejunga. Pehli baar order hua ya nahi, yeh Past orders mein "
+        "dekh lijiye.",
+    ),
+    "order_unsure": (
+        "Twiggy did not answer, so I am not sure the order went through. Reply yes to check "
+        "again. It cannot be ordered twice.",
+        "Twiggy ne jawab nahi diya, isliye pata nahi order hua ya nahi. Phir se check karne ke "
+        "liye haan boliye. Order do baar nahi hoga.",
+    ),
+    "order_changed": (
+        "The order changed or the preview expired, so nothing is ordered yet. Please check it "
+        "again.",
+        "Order badal gaya ya purana ho gaya, isliye abhi kuch order nahi hua. Ek baar phir dekh "
+        "lijiye.",
+    ),
+    "already_delivered": (
+        "Your last order is already delivered, so it cannot be cancelled.",
+        "Aapka pichhla order deliver ho chuka hai, isliye cancel nahi ho sakta.",
+    ),
+    "already_cancelled": (
+        "Your last order is already cancelled.",
+        "Aapka pichhla order pehle hi cancel ho chuka hai.",
+    ),
+    "too_late_to_cancel": (
+        "The kitchen has already started on it, so it can no longer be cancelled.",
+        "Kitchen ne kaam shuru kar diya hai, isliye ab yeh cancel nahi ho sakta.",
+    ),
+    "allergy_removed": (
+        "Okay, {foods} is allowed again.",
+        "Theek hai, {foods} ab phir se allowed hai.",
+    ),
+    "ask_clear": (
+        "This empties your cart and forgets the diet and price limit named in this chat. Your "
+        "allergies stay on. Reply yes to clear it.",
+        "Isse aapka cart khaali ho jayega, aur is chat ki diet aur price limit hat jayegi. "
+        "Allergies waisi hi rahengi. Clear karne ke liye haan boliye.",
+    ),
+    "ask_replace": (
+        "Your cart has dishes from {old}, and one order can only come from one restaurant. "
+        "Should I replace them with {dish}? Reply yes to replace.",
+        "Aapke cart mein {old} ki dishes hain, aur ek order ek hi restaurant se ho sakta hai. "
+        "Unki jagah {dish} rakh doon? Badalne ke liye haan boliye.",
+    ),
+    "dish_from": ("{dish} from {restaurant}", "{restaurant} se {dish}"),
+    "new_dish": ("the new dish", "nayi dish"),
+    "old_restaurant": ("another restaurant", "doosre restaurant"),
+    "arrives_in": (
+        "It arrives in about {minutes} minutes.",
+        "Yeh lagbhag {minutes} minute mein aayega.",
+    ),
     "order_cancelled": ("Your order is cancelled.", "Aapka order cancel ho gaya."),
     "cart_cleared": ("Your cart is empty now.", "Aapka cart ab khaali hai."),
     "cart_now": ("Your cart now has {items}.", "Aapke cart mein ab {items} hai."),
@@ -61,10 +118,11 @@ PHRASES = {
     ),
 }
 HINGLISH_WORDS = {
-    "aaj", "aap", "aur", "batao", "bhai", "bhi", "chahiye", "dena", "dikhao", "haan", "hai", "hain",
-    "hoon", "hun", "kahan", "kar", "kardo", "karo", "kaunsa", "khana", "khaana", "kitna", "kitne",
-    "kuch", "kya", "liye", "mangwa", "mangwao", "mein", "meetha", "mera", "meri", "mere", "mujhe",
-    "nahi", "nahin", "sirf", "teekha", "tikha", "wala", "wale", "wali", "yaar", "yeh",
+    "aaj", "aap", "abhi", "accha", "aur", "badal", "batao", "bhai", "bhi", "chahiye", "dena",
+    "dikhao", "dusra", "ek", "haan", "hai", "hain", "hoon", "hun", "kahan", "kar", "kardo",
+    "karo", "kaunsa", "khana", "khaana", "kitna", "kitne", "kuch", "kya", "liye", "mangwa",
+    "mangwao", "mein", "meetha", "mera", "meri", "mere", "mujhe", "nahi", "nahin", "pehla",
+    "phir", "sirf", "theek", "thik", "teekha", "tikha", "wala", "wale", "wali", "yaar", "yeh",
 }  # fmt: skip
 
 

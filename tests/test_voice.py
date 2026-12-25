@@ -206,12 +206,14 @@ def test_a_voice_that_fails_lets_the_page_use_its_own(sign_up, save_chat, monkey
                 "type": "preview",
                 "cart": {
                     "restaurant_name": "Dosa Cafe",
+                    "eta_minutes": 25,
                     "items": [{"quantity": 2, "name": "Masala Dosa"}],
                 },
                 "warnings": ["Contains egg."],
                 "question": "Reply yes to place this order.",
             },
-            "2 Masala Dosa, from Dosa Cafe. Contains egg. Reply yes to place this order.",
+            "2 Masala Dosa, from Dosa Cafe. It arrives in about 25 minutes. Contains egg. "
+            "Reply yes to place this order.",
         ),
     ],
 )
@@ -245,3 +247,7 @@ def test_what_the_hearing_model_is_sent(monkeypatch):
     monkeypatch.setattr(voice, "hearing_client", lambda: client)
     assert voice.write_down(b"sound", "audio/mp4") == ("haan", 120)
     assert calls[0]["file"] == ("speech.mp4", b"sound", "audio/mp4")
+
+
+def test_hindi_in_gujarati_letters_becomes_hindi():
+    assert voice.use_known_script("મુઝે પનીર ચાહિએ, 2 biryani") == "मुझे पनीर चाहिए, 2 biryani"

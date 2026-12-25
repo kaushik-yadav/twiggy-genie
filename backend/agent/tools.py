@@ -64,7 +64,8 @@ OFFER_DISHES = {
 }
 NOTE_FOR_USER = {
     "type": "string",
-    "description": "One short sentence shown above the order, saying why it fits what they asked. "
+    "description": "One short, complete sentence shown above the order, starting with the dish or "
+    "with 'This is', saying why it fits what they asked. "
     f"Do not repeat the price or ask for a yes. {IN_THEIR_LANGUAGE}",
 }
 

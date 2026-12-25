@@ -82,14 +82,39 @@ def set_limits(
     exclude_allergens: list[str],
     max_total: int | None,
     remove_price_limit: bool,
+    remove_diet: bool = False,
 ) -> Cart:
-    """Save what the user named in chat before any search. Diets and allergies only add up."""
+    """Save what the user named in chat before any search, or drop a diet or price limit."""
     cart = get_cart(db, user, lock=True)
+    if remove_diet:
+        drop_diet(user, cart)
     add_limits(cart, [diet] if diet else [], exclude_allergens)
     if max_total is not None or remove_price_limit:
         cart.max_total = max_total
         cart.searched_price = None
         cancel_unused_confirmations(db, user)
+    db.commit()
+    return cart
+
+
+def drop_diet(user: User, cart: Cart) -> None:
+    """Only a diet named in chat can be dropped here. The one in the account always stays."""
+    if not cart.extra_diets and user.diet != "nonveg":
+        message = f"The {user.diet} diet is saved in the user's account, so only they can change "
+        raise TwiggyError("SAVED_IN_ACCOUNT", message + "it, in Account. It still applies.", 409)
+    cart.extra_diets = []
+    # A new version makes older previews invalid.
+    cart.version += 1
+
+
+def start_new_chat(db: Session, user: User) -> Cart:
+    """A diet or price limit was for the last chat. Dishes and allergies stay."""
+    cart = get_cart(db, user, lock=True)
+    if cart.extra_diets or cart.max_total or cart.searched_price:
+        cart.extra_diets = []
+        cart.max_total = None
+        cart.searched_price = None
+        cart.version += 1
     db.commit()
     return cart
 
@@ -258,6 +283,15 @@ def update_cart_item(db: Session, user: User, dish_id: str, quantity: int) -> Ca
         if quantity > item.quantity:
             raise_first_block(find_all_blocks(item.dish, user, combine_limits(user, cart)))
         item.quantity = quantity
+    cart.version += 1
+    db.commit()
+    return cart
+
+
+def remove_all_dishes(db: Session, user: User) -> Cart:
+    """Empty the cart but keep every limit, so a diet named in chat is never lost by a button."""
+    cart = get_cart(db, user, lock=True)
+    cart.items.clear()
     cart.version += 1
     db.commit()
     return cart

@@ -26,7 +26,15 @@ export function App() {
   }, [])
 
   async function logOut(): Promise<void> {
-    await callApi('POST', '/api/auth/logout').catch(() => undefined)
+    try {
+      await callApi('POST', '/api/auth/logout')
+    } catch (error) {
+      const isLoggedOut = error instanceof ApiError && error.status === 401
+      if (!isLoggedOut) {
+        window.alert('You are still logged in. Check your connection and try again.')
+        return
+      }
+    }
     forgetUser()
   }
 

@@ -25,6 +25,18 @@ def update_item(dish_id: RecordId, body: CartItemUpdate, user: Shopper, db: Data
     return show_cart(user, carts.update_cart_item(db, user, dish_id, body.quantity))
 
 
+@router.delete("/items")
+def remove_all_items(user: Shopper, db: Database) -> CartOutput:
+    """Unlike clearing the cart, this keeps every diet, allergy and price limit."""
+    return show_cart(user, carts.remove_all_dishes(db, user))
+
+
+@router.delete("/limits")
+def forget_limits(user: Shopper, db: Database) -> CartOutput:
+    """For a new chat: drop the diet and price limit named in the last one."""
+    return show_cart(user, carts.start_new_chat(db, user))
+
+
 @router.delete("")
 def clear(user: Shopper, db: Database, forget_allergies: bool = False) -> CartOutput:
     return show_cart(user, carts.clear_cart(db, user, forget_allergies))

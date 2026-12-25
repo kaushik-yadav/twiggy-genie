@@ -135,7 +135,8 @@ TOOLS = {
         SAVES_LIMITS,
         "Save an allergy, a food that makes the user ill, a diet or a price limit for the whole "
         "order as soon as they name it, even when there is nothing to search for yet. Every later "
-        "search, cart and preview then respects it.",
+        "search, cart and preview then respects it. remove_diet drops a diet named in chat, and "
+        "the cart stays.",
     ),
     "remove_allergy": TwiggyTool(
         remove_allergy,
@@ -176,7 +177,7 @@ TOOLS = {
         CartOutput,
         ASK_USER_FIRST,
         "Empty the cart and forget the diet and price limit named in chat. Call this only when "
-        "the user asks to start over or takes back a diet. Allergies stay on unless "
+        "the user asks to start over. Allergies stay on unless "
         "forget_allergies is true. Their saved profile always applies.",
     ),
     "preview_order": TwiggyTool(

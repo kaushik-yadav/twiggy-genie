@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from backend.errors import TwiggyError
 from backend.geo import CITY_CENTRES, MAX_KM_FROM_CENTRE, distance_km
-from backend.models import AccessToken, Address, User, utc_now
+from backend.models import AccessToken, Address, Cart, User, utc_now
 from backend.services.allergens import normalise_allergens
 from backend.services.rate_limit import count_attempt, enforce_rate_limit, reject_if_limit_reached
 
@@ -134,7 +134,13 @@ def refuse_demo_account(user: User) -> None:
 def update_profile(db: Session, user: User, changes: dict, new_address: Address | None) -> None:
     """Change only the given fields."""
     refuse_demo_account(user)
+    # Taken before the profile, in the same order as when an order is placed.
+    cart = db.scalar(select(Cart).where(Cart.user_id == user.id).with_for_update())
     lock_profile(db, user, will_change=True)
+    if cart and cart.extra_diets and changes.get("diet", user.diet) != user.diet:
+        # A new diet in Account replaces the one named in chat.
+        cart.extra_diets = []
+        cart.version += 1
     if "allergens" in changes:
         changes["allergens"] = normalise_allergens(changes["allergens"])
     for name, value in changes.items():

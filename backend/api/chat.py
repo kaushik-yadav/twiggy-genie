@@ -17,7 +17,7 @@ from backend.database import SessionLocal
 from backend.errors import TwiggyError
 from backend.models import Chat, User
 from backend.schemas import ChatInput, RecordId
-from backend.services import accounts, catalogue, chat_limits, chats, orders
+from backend.services import accounts, carts, catalogue, chat_limits, chats, orders
 from backend.views import show_usual_order
 
 TURN_SECONDS = 90
@@ -112,7 +112,10 @@ def send_message(
         if chat:
             chats.release_refused_chat(db, chat)
         raise
-    chat = chat or chats.create_chat(db, user)
+    if chat is None:
+        chat = chats.create_chat(db, user)
+        carts.start_new_chat(db, user)
+    chats.save_message(db, chat, body.message)
     context = describe_user(db, user)
     # Hand the connection back now, or a few open streams would use up all of them.
     db.close()

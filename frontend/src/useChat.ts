@@ -3,6 +3,7 @@ import { ApiError, callApi, streamChat } from './api'
 import type { Cart, ChatEvent, Message } from './types'
 
 const STORAGE_KEY = 'twiggy-chat'
+const UNSENT_KEY = 'twiggy-unsent'
 // The server keeps only this many, so a full chat no longer grows.
 const MOST_SAVED_MESSAGES = 60
 
@@ -51,6 +52,14 @@ async function waitForAnswer(chatId: string): Promise<Message[]> {
   }
 }
 
+/** Text sent just before a reload, unless the server already has it. Read only once. */
+function takeUnsentText(saved: Message[]): string {
+  const text = sessionStorage.getItem(UNSENT_KEY) ?? ''
+  sessionStorage.removeItem(UNSENT_KEY)
+  const lastSent = saved.filter((message) => message.role === 'user').at(-1)
+  return lastSent?.text === text ? '' : text
+}
+
 /** The newest question on this page. The server ignores a yes to any other one. */
 function findAskId(messages: Message[]): string | null {
   const cards = messages.flatMap((message) => message.cards)
@@ -65,6 +74,7 @@ export function useChat(
 ) {
   const [messages, setMessages] = useState<Message[]>([])
   const [isBusy, setIsBusy] = useState(false)
+  const [unsentText, setUnsentText] = useState('')
   const chatId = useRef<string | null>(sessionStorage.getItem(STORAGE_KEY))
   const shown = useRef<Message[]>([])
   const isSending = useRef(false)
@@ -81,11 +91,16 @@ export function useChat(
       setIsBusy(true)
       try {
         const chat = await callApi<SavedChat>('GET', `/api/chat/${id}`)
-        setMessages(chat.is_answering ? [...readMessages(chat), emptyAnswer()] : readMessages(chat))
+        let saved = readMessages(chat)
+        setMessages(chat.is_answering ? [...saved, emptyAnswer()] : saved)
         if (chat.is_answering) {
-          setMessages(await waitForAnswer(id))
+          saved = await waitForAnswer(id)
+          setMessages(saved)
           onCartChanged()
         }
+        // Checked last, because the message may have reached the server during the reload.
+        const unsent = takeUnsentText(saved)
+        if (unsent) setUnsentText(unsent)
       } catch (error) {
         if (error instanceof ApiError && error.status === 404) startNew()
         else setMessages([{ ...emptyAnswer(), error: 'Your chat did not load. Reload the page to try again.' }])
@@ -97,7 +112,12 @@ export function useChat(
   )
 
   useEffect(() => {
-    if (chatId.current) loadSaved(chatId.current)
+    if (chatId.current) {
+      loadSaved(chatId.current)
+      return
+    }
+    const unsent = takeUnsentText([])
+    if (unsent) setUnsentText(unsent)
   }, [loadSaved])
 
   /** After a broken stream, show the answer the server saved, if there is one. */
@@ -106,7 +126,8 @@ export function useChat(
       if (!chatId.current) return false
       const saved = await waitForAnswer(chatId.current).catch(() => [])
       onCartChanged()
-      const wasSaved = saved.length > countBefore || saved.length === MOST_SAVED_MESSAGES
+      // The message itself is saved at once, so only a second one is an answer.
+      const wasSaved = saved.length > countBefore + 1 || saved.length === MOST_SAVED_MESSAGES
       if (wasSaved) setMessages(saved)
       return wasSaved
     },
@@ -122,18 +143,21 @@ export function useChat(
       const show = () => setMessages((current) => [...current.slice(0, -1), answer])
       setIsBusy(true)
       setMessages((current) => [...current, { ...emptyAnswer(), role: 'user', text }, answer])
+      sessionStorage.setItem(UNSENT_KEY, text)
       const body = { message: text, chat_id: chatId.current, ask_id: askId }
       try {
         await streamChat(body, (event) => {
           if (event.type === 'chat') {
             chatId.current = event.chat_id
             sessionStorage.setItem(STORAGE_KEY, event.chat_id)
+            sessionStorage.removeItem(UNSENT_KEY)
           }
           if (event.type === 'cart') onCart(event.cart)
           answer = applyEvent(answer, event)
           show()
         })
       } catch (error) {
+        if (error instanceof ApiError) sessionStorage.removeItem(UNSENT_KEY)
         if (error instanceof ApiError && error.status === 401) onLoggedOut()
         if (error instanceof ApiError && error.status === 404) startNew()
         const isBroken = !(error instanceof ApiError)
@@ -152,5 +176,5 @@ export function useChat(
 
   const currentAskId = useCallback(() => findAskId(shown.current), [])
 
-  return { messages, isBusy, chatId, currentAskId, send, startNew }
+  return { messages, isBusy, unsentText, chatId, currentAskId, send, startNew }
 }

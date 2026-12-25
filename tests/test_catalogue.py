@@ -344,3 +344,10 @@ def test_search_needs_a_login_and_accepts_an_mcp_token(sign_up, new_client):
     token = sign_up().post("/api/tokens", json={}).json()["token"]
     stranger.headers["authorization"] = f"Bearer {token}"
     assert stranger.get("/api/restaurants").status_code == 200
+
+
+def test_either_of_two_dishes_is_found(sign_up):
+    result = sign_up().get("/api/restaurants", params={"query": "idli or dosa"}).json()
+    names = {dish["name"] for entry in result["restaurants"] for dish in entry["top_dishes"]}
+    assert any("Dosa" in name for name in names)
+    assert all("Dosa" in name or "Idli" in name for name in names)

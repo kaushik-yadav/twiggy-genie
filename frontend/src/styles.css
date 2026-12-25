@@ -12,7 +12,7 @@
   color: var(--ink);
   background: var(--steel);
   font-family: 'Mukta', sans-serif;
-  font-size: 17px;
+  font-size: 106.25%;
   line-height: 1.5;
 }
 
@@ -66,6 +66,10 @@ button:hover:not(:disabled) {
   border-color: var(--leaf);
 }
 
+button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
 button:disabled {
   opacity: 0.55;
   cursor: default;
@@ -88,6 +92,25 @@ button.link {
 :focus-visible {
   outline: 3px solid var(--leaf-light);
   outline-offset: 2px;
+}
+
+.welcome-pitch :focus-visible,
+.counter :focus-visible {
+  outline-color: var(--marigold);
+}
+
+.counter .ticket :focus-visible {
+  outline-color: var(--leaf-light);
+}
+
+/* Only for screen readers. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .brand {
@@ -171,15 +194,23 @@ button.link {
 
 .demo {
   display: grid;
-  border-color: var(--marigold);
-  background: transparent;
-  color: inherit;
+  padding: 10px 20px;
   text-align: left;
 }
 
+.demo span {
+  font-weight: 400;
+}
+
 .demo:hover:not(:disabled) {
-  background: var(--leaf-light);
-  border-color: var(--marigold);
+  background: #ffc833;
+}
+
+/* The demo logins are the quick way in, so only they are yellow here. */
+.welcome-form button.primary {
+  border-color: var(--leaf);
+  background: var(--leaf);
+  color: #fff;
 }
 
 .welcome-form {
@@ -187,6 +218,10 @@ button.link {
   width: 100%;
   max-width: 520px;
   padding: 48px clamp(24px, 4vw, 64px);
+}
+
+.welcome-form .link {
+  justify-self: start;
 }
 
 .welcome-form h2 {
@@ -211,7 +246,7 @@ form {
   width: 100%;
   min-height: 46px;
   padding: 6px 12px;
-  border: 1.5px solid #83928b;
+  border: 1.5px solid #7a8982;
   border-radius: 6px;
   background: var(--paper);
   font-weight: 400;
@@ -243,9 +278,17 @@ legend {
 .choice span {
   display: block;
   padding: 7px 14px;
-  border: 1.5px solid #83928b;
+  border: 1.5px solid #7a8982;
   border-radius: 6px;
   background: var(--paper);
+}
+
+.choice span::first-letter {
+  text-transform: uppercase;
+}
+
+.choice input:hover + span {
+  border-color: var(--leaf);
 }
 
 .choice input:checked + span {
@@ -269,6 +312,7 @@ legend {
 
 .bar {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
   padding: 12px 28px;
@@ -282,6 +326,7 @@ legend {
 .bar button {
   border-color: transparent;
   background: none;
+  white-space: nowrap;
 }
 
 .chat {
@@ -291,6 +336,7 @@ legend {
 }
 
 .messages {
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -301,6 +347,7 @@ legend {
 
 .opening {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   margin: auto 0;
 }
@@ -308,6 +355,11 @@ legend {
 .opening h1 {
   font-size: clamp(2.2rem, 4vw, 3.4rem);
   font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.opening .link {
+  justify-self: start;
 }
 
 .chips {
@@ -342,13 +394,30 @@ legend {
   color: var(--ink-soft);
 }
 
+.thinking,
+.step.running > span:first-child {
+  animation: breathe 1.4s infinite;
+}
+
+@keyframes breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+
 .trace {
   color: var(--ink-soft);
   font-size: 0.92rem;
 }
 
 .trace summary {
+  padding-block: 6px;
+  overflow-wrap: anywhere;
   cursor: pointer;
+}
+
+.trace summary code {
+  font-size: 0.88em;
 }
 
 .steps {
@@ -395,7 +464,8 @@ legend {
 }
 
 .card.second {
-  border-top: 6px solid var(--marigold);
+  border-top: 8px solid var(--chilli);
+  background: #fff4d6;
 }
 
 .card h3 {
@@ -426,6 +496,22 @@ legend {
 .offer {
   width: min(100%, 560px);
   background: var(--paper);
+}
+
+.safety {
+  display: grid;
+  color: #0f6b31;
+  font-size: 0.94rem;
+  line-height: 1.4;
+}
+
+.safety span {
+  color: var(--ink-soft);
+}
+
+.offer .safety {
+  padding: 12px 16px;
+  border-top: 1px solid var(--steel);
 }
 
 .offer li {
@@ -475,11 +561,11 @@ legend {
 }
 
 .mark.egg {
-  fill: #c98a00;
+  fill: #c48600;
 }
 
 .mark.egg rect {
-  stroke: #c98a00;
+  stroke: #c48600;
 }
 
 .stages {
@@ -492,12 +578,14 @@ legend {
 
 .stages li {
   padding-top: 6px;
-  border-top: 5px solid var(--steel-dark);
+  border-top: 5px dotted #7a8982;
   transition: border-color 0.4s;
 }
 
 .stages .reached {
+  border-top-style: solid;
   border-color: #11823b;
+  font-weight: 700;
   color: var(--ink);
 }
 
@@ -513,11 +601,11 @@ legend {
 }
 
 .composer input {
-  flex: 1;
+  flex: 1 1 8rem;
   min-width: 0;
   min-height: 50px;
   padding: 8px 18px;
-  border: 1.5px solid #83928b;
+  border: 1.5px solid #7a8982;
   border-radius: 25px;
   background: var(--paper);
 }
@@ -525,6 +613,12 @@ legend {
 .composer button {
   min-height: 50px;
   border-radius: 25px;
+}
+
+.composer button.primary:disabled {
+  border-color: var(--steel-dark);
+  background: var(--steel-dark);
+  opacity: 1;
 }
 
 .voice-status {
@@ -578,9 +672,58 @@ legend {
     linear-gradient(#000 0 0) top / 100% calc(100% - var(--tooth)) no-repeat;
 }
 
+.ticket[hidden] {
+  display: none;
+}
+
 .ticket h2 {
   font-size: 1.7rem;
   font-weight: 800;
+}
+
+.ticket > .link {
+  justify-self: center;
+}
+
+.status-stamp {
+  justify-self: start;
+  padding: 2px 14px;
+  border: 3px solid #11823b;
+  border-radius: 6px;
+  color: #0f6b31;
+  font-family: var(--display);
+  font-size: 1.45rem;
+  font-weight: 800;
+  transform: rotate(-4deg);
+  animation: press 0.35s ease-out;
+}
+
+.status-stamp.cancelled {
+  border-color: var(--chilli);
+  color: var(--chilli);
+}
+
+@keyframes press {
+  from {
+    transform: rotate(-4deg) scale(1.5);
+    opacity: 0;
+  }
+}
+
+.stage-times li {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 0 4px 14px;
+  border-left: 5px dotted #7a8982;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.stage-times .reached {
+  border-left-style: solid;
+  border-color: #11823b;
+  color: var(--ink);
+  font-weight: 700;
 }
 
 .ticket-address,
@@ -639,6 +782,8 @@ legend {
 
 .limits {
   margin-top: 20px;
+  color: var(--marigold);
+  font-weight: 600;
 }
 
 /* Account */
@@ -707,9 +852,34 @@ legend {
 
 .connect pre {
   padding: 14px;
-  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   background: var(--paper);
   font-size: 0.85rem;
+}
+
+.assistants {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.assistants button[aria-pressed='true'] {
+  border-color: var(--leaf);
+  background: var(--leaf);
+  color: #fff;
+}
+
+@media (min-width: 901px) {
+  /* The sign-up form is long, and the pitch stays beside it. */
+  .welcome-pitch {
+    position: sticky;
+    top: 0;
+    align-self: start;
+    justify-content: safe center;
+    height: 100dvh;
+    overflow-y: auto;
+  }
 }
 
 @media (max-width: 900px) {
@@ -760,12 +930,34 @@ legend {
     font-weight: 600;
   }
 
+  .counter-toggle:focus-visible {
+    outline-offset: -4px;
+  }
+
+  .chat {
+    grid-row: 3;
+    grid-column: 1;
+  }
+
+  /* The open cart covers the chat, or both would be too small to use. */
+  .counter.open {
+    z-index: 1;
+    grid-row: 2 / 4;
+    grid-column: 1;
+    min-height: 0;
+    max-height: none;
+  }
+
+  .home:has(.counter.open) .chat {
+    visibility: hidden;
+  }
+
   .counter .ticket,
   .counter .limits {
     display: none;
   }
 
-  .counter.open .ticket {
+  .counter.open .ticket:not([hidden]) {
     display: grid;
   }
 
@@ -776,6 +968,48 @@ legend {
 }
 
 @media (max-width: 480px) {
+  .bar {
+    padding-inline: 14px 6px;
+  }
+
+  .bar .brand {
+    font-size: 1.4rem;
+  }
+
+  .bar button {
+    padding-inline: 7px;
+    font-size: 0.94rem;
+  }
+
+  .opening h1 {
+    font-size: 1.85rem;
+  }
+
+  .messages,
+  .composer {
+    padding-inline: 14px;
+  }
+
+  .composer {
+    gap: 6px;
+  }
+
+  .composer input {
+    padding-inline: 14px;
+  }
+
+  .offer li {
+    flex-wrap: wrap;
+  }
+
+  .offer div {
+    flex: 1 1 10rem;
+  }
+
+  .offer button {
+    margin-left: auto;
+  }
+
   .voice-status {
     flex-basis: 100%;
   }
@@ -790,6 +1024,51 @@ legend {
 
   .stages {
     font-size: 0.76rem;
+  }
+}
+
+/* A phone on its side. */
+@media (max-height: 500px) {
+  .bar {
+    padding-block: 0;
+  }
+
+  .messages {
+    gap: 12px;
+    padding-bottom: 8px;
+  }
+
+  .composer {
+    padding-block: 6px max(6px, env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-width: 900px) and (max-height: 500px) {
+  .welcome-pitch {
+    gap: 12px;
+    padding-block: 16px;
+  }
+
+  .welcome-pitch h1 {
+    max-width: none;
+    font-size: 1.8rem;
+  }
+
+  .welcome-pitch .sample {
+    display: none;
+  }
+}
+
+/* High contrast drops our colours, which showed what is chosen. */
+@media (forced-colors: active) {
+  .choice input:checked + span,
+  .account nav button[aria-current='true'],
+  .assistants button[aria-pressed='true'],
+  .stages .reached {
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
   }
 }
 

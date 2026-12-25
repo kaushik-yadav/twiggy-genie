@@ -399,3 +399,21 @@ def test_a_late_turn_does_not_overwrite_a_newer_one(sign_up, db):
     chats.finish_turn(db, old)
     saved = client.get(f"/api/chat/{old.id}").json()
     assert (saved["messages"], saved["is_answering"]) == ([], True)
+
+
+def test_a_message_is_saved_before_the_answer(sign_up, play, monkeypatch, db):
+    client = sign_up()
+    play("Hello.")
+    seen = []
+    run = GenieTurn.run
+
+    async def look_first(self, message):
+        saved = db.scalar(select(Chat.messages).where(Chat.id == self.chat.id))
+        seen.extend(saved)
+        await run(self, message)
+
+    monkeypatch.setattr(GenieTurn, "run", look_first)
+    chat_id = send(client, "hi")[0]["chat_id"]
+    assert [message["text"] for message in seen] == ["hi"]
+    messages = client.get(f"/api/chat/{chat_id}").json()["messages"]
+    assert [message["text"] for message in messages] == ["hi", "Hello."]

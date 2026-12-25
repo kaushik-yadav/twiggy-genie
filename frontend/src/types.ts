@@ -70,9 +70,17 @@ export interface OfferedDish {
   restaurant_name: string
 }
 
+/** What was checked for these dishes, and how many others that kept out. */
+export interface Safety {
+  diets: string[]
+  allergens: string[]
+  left_out_for_allergy: number
+  left_out_for_diet: number
+}
+
 export type Card =
   | { type: 'question'; choices: string[] }
-  | { type: 'offer'; dishes: OfferedDish[] }
+  | { type: 'offer'; dishes: OfferedDish[]; safety?: Safety }
   | { type: 'action'; action: string; question: string; ask_id?: string }
   | { type: 'order'; order: Order }
   | {
@@ -81,6 +89,7 @@ export type Card =
       delivery_address: string
       warnings: string[]
       removed?: string[]
+      safety?: Safety
       question: string
       ask_id?: string
       is_second_check?: boolean

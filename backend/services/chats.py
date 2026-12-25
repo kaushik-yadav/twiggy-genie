@@ -59,6 +59,15 @@ def claim_chat(db: Session, user: User, chat_id: str, ask_id: str | None) -> Cha
     return chat
 
 
+def save_message(db: Session, chat: Chat, text: str) -> None:
+    """Keep the message at once, so a reload in the middle of an answer still shows it."""
+    messages = [*chat.messages, {"role": "user", "text": text}]
+    # The chat object stays as it was, because the turn adds the message itself.
+    statement = update(Chat).where(Chat.id == chat.id).values(messages=messages)
+    db.execute(statement, execution_options={"synchronize_session": False})
+    db.commit()
+
+
 def release_refused_chat(db: Session, chat: Chat) -> None:
     """Let the next message in. Its yes must not answer a question from before this one."""
     chat.busy_until = None

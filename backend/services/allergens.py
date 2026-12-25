@@ -159,6 +159,27 @@ def find_missed_allergies(
     return sorted(missed - set(already_avoided))
 
 
+# Words that show a food must be left out, in English, Hindi and Hinglish.
+AVOID_SIGN = re.compile(
+    r"allerg|intoleran|c(?:o)?eliac|sensitiv|anaphyla|\b(?:sick|ill|avoid|without|except|no|not|"
+    r"never|cannot|cant|dont|free|hate|bina|nahi|nahin|nai|mat)\b|n['’]t\b|less\b|free\b|"
+    r"rash|swell|swollen|hives|react|vomit|एलर्ज|बिना|नहीं|मत|ना\b"
+)
+NEXT_WISH = r"[,.;:!?\n]|\b(?:but|so|get|give|show|order|want|add|need|then)\b"
+
+
+def is_said_to_avoid(allergen: str, messages: list[str]) -> bool:
+    """True when the user's own words say so, not only name the food as something they want."""
+    for message in messages:
+        text = drop_denials(message)
+        # 'Peanuts, I'm allergic' has no 'to', so the food can be anywhere in the message.
+        parts = re.split(NEXT_WISH, text) if re.search(r"allerg\w+ to\b", text) else [text]
+        for part in parts:
+            if AVOID_SIGN.search(part) and allergen in normalise_allergens([part]):
+                return True
+    return False
+
+
 def find_named_allergies(text: str) -> list[str]:
     """What follows 'allergic to', so this one wording never depends on the model."""
     named = re.findall(r"allerg(?:ic|y) to ([^.,;:!?\n]+)", drop_denials(text))
