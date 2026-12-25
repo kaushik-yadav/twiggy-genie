@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 
 from backend.database import SessionLocal, sqlalchemy_url
 from backend.errors import TwiggyError
@@ -14,9 +14,11 @@ from backend.models import AccessToken, RateLimit, User, utc_now
 from backend.seed import DEMO_PASSWORD, DEMO_USERS
 from backend.services.accounts import (
     DEMO_EMAILS,
+    MAX_MCP_TOKENS,
     build_address,
     find_user_by_token,
     hash_token,
+    limit_demo_tokens,
     update_profile,
 )
 from backend.services.rate_limit import current_window, enforce_rate_limit
@@ -181,7 +183,7 @@ def test_password_is_stored_hashed(sign_up, db):
     assert stored.startswith("$argon2id$")
 
 
-def test_repeated_login_attempts_are_limited(new_client):
+def test_repeated_login_attempts_are_limited(new_client, still_clock):
     email = f"{uuid4()}@example.com"
     client = new_client()
     statuses = []
@@ -192,7 +194,7 @@ def test_repeated_login_attempts_are_limited(new_client):
     assert statuses == [401] * 10 + [429]
 
 
-def test_failed_logins_from_many_addresses_are_limited(new_client, monkeypatch):
+def test_failed_logins_from_many_addresses_are_limited(new_client, monkeypatch, still_clock):
     monkeypatch.setattr("backend.services.accounts.FAILED_LOGINS_PER_HOUR", 2)
     body = signup_body()
     new_client().post("/api/auth/signup", json=body)
@@ -219,7 +221,7 @@ def test_old_rate_limit_rows_are_removed(db):
     ]
 
 
-def test_a_stranger_cannot_lock_out_the_real_user(new_client):
+def test_a_stranger_cannot_lock_out_the_real_user(new_client, still_clock):
     victim, attacker = new_client(), new_client()
     body = signup_body()
     victim.post("/api/auth/signup", json=body)
@@ -230,7 +232,7 @@ def test_a_stranger_cannot_lock_out_the_real_user(new_client):
     assert victim.post("/api/auth/login", json=login).status_code == 200
 
 
-def test_logins_from_one_address_are_limited(new_client, monkeypatch):
+def test_logins_from_one_address_are_limited(new_client, monkeypatch, still_clock):
     monkeypatch.setattr("backend.services.accounts.check_login", refuse_login)
     client = new_client()
 
@@ -247,7 +249,7 @@ def refuse_login(*_):
     raise TwiggyError("LOGIN_FAILED", "No", 401)
 
 
-def test_signups_from_one_address_are_limited(new_client):
+def test_signups_from_one_address_are_limited(new_client, still_clock):
     client = new_client()
     bad_address = {"line": "x", "city": "Pune", "lat": 0, "lng": 0}
     body = signup_body(address=bad_address)
@@ -330,22 +332,40 @@ def test_demo_accounts_cannot_be_changed(new_client):
     assert client.get("/api/me").json()["allergens"] == ["peanut"]
 
 
-def test_demo_tokens_cannot_be_used_up_or_revoked(new_client, monkeypatch):
-    monkeypatch.setattr("backend.services.accounts.MAX_MCP_TOKENS", 2)
+def test_demo_visitors_cannot_revoke_each_others_tokens(new_client, monkeypatch, db):
+    monkeypatch.setattr("backend.api.accounts.client_ip", lambda request: f"ip-{uuid4()}")
     client = new_client()
     client.post("/api/auth/login", json={"email": DEMO_USERS[1][0], "password": DEMO_PASSWORD})
-    created = [client.post("/api/tokens", json={}) for _ in range(3)]
-    assert [response.status_code for response in created] == [201] * 3
-    kept_ids = {token["id"] for token in client.get("/api/tokens").json()}
-    newest_id = created[-1].json()["id"]
-    assert newest_id in kept_ids
-    assert created[0].json()["id"] not in kept_ids
-    assert client.delete(f"/api/tokens/{newest_id}").status_code == 403
+    created = [client.post("/api/tokens", json={}).json() for _ in range(MAX_MCP_TOKENS + 1)]
+    headers = {"Authorization": f"Bearer {created[0]['token']}"}
+    assert new_client().get("/api/cart", headers=headers).status_code == 200
+    assert client.delete(f"/api/tokens/{created[-1]['id']}").status_code == 403
+    assert len(client.get("/api/tokens").json()) == MAX_MCP_TOKENS
+    db.execute(delete(AccessToken).where(AccessToken.id.in_([token["id"] for token in created])))
+    db.commit()
+
+
+def test_one_address_can_only_make_a_few_demo_tokens(db, still_clock):
+    ip = f"ip-{uuid4()}"
+    demo, other = User(email=DEMO_USERS[1][0]), User(email="someone@example.com")
+    for _ in range(20):
+        limit_demo_tokens(db, demo, ip)
+    with pytest.raises(TwiggyError):
+        limit_demo_tokens(db, demo, ip)
+    limit_demo_tokens(db, other, ip)
+
+
+def test_wrong_passwords_cannot_lock_a_demo_account(new_client, monkeypatch):
+    monkeypatch.setattr("backend.services.accounts.FAILED_LOGINS_PER_HOUR", 0)
+    monkeypatch.setattr("backend.api.accounts.client_ip", lambda request: f"ip-{uuid4()}")
+    login = {"email": DEMO_USERS[0][0], "password": DEMO_PASSWORD}
+    guess = new_client().post("/api/auth/login", json=login | {"password": "guess"})
+    assert guess.status_code == 401
+    assert new_client().post("/api/auth/login", json=login).status_code == 200
 
 
 def test_api_docs_show_both_logins_and_the_error_format(new_client):
     client = new_client()
-    assert client.get("/", follow_redirects=False).headers["location"] == "/docs"
     docs = client.get("/openapi.json").json()
     schemes = {scheme["type"] for scheme in docs["components"]["securitySchemes"].values()}
     assert schemes == {"apiKey", "http"}

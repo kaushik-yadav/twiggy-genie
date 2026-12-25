@@ -79,7 +79,9 @@ def test_allergens_named_in_chat_add_up_until_the_cart_is_cleared(sign_up):
         "peanut",
     ]
     assert client.get("/api/restaurants").json()["applied_limits"]["allergens"] == ["egg", "peanut"]
-    assert client.delete("/api/cart").json()["applied_allergens"] == []
+    assert client.delete("/api/cart").json()["applied_allergens"] == ["egg", "peanut"]
+    cleared = client.delete("/api/cart", params={"forget_allergies": True})
+    assert cleared.json()["applied_allergens"] == []
 
 
 def test_every_cart_change_makes_a_new_version(sign_up, db):

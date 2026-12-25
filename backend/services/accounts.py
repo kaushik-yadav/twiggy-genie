@@ -17,7 +17,15 @@ from backend.services.rate_limit import count_attempt, enforce_rate_limit, rejec
 
 SESSION_LIFETIME = timedelta(days=7)
 MCP_TOKEN_LIFETIME = timedelta(days=60)
+TOKEN_LIFETIMES = {
+    "session": SESSION_LIFETIME,
+    "mcp": MCP_TOKEN_LIFETIME,
+    # Used by Genie for one message, then deleted.
+    "genie": timedelta(minutes=5),
+}
 MAX_MCP_TOKENS = 10
+# High, so that a visitor cannot push out the tokens other visitors are using.
+MAX_DEMO_TOKENS = 500
 EVAL_USER_LIFETIME = timedelta(days=7)
 # Their password is in the README, so nobody may change them for everyone else.
 DEMO_EMAILS = {"demo.veg@example.com", "demo.nonveg@example.com"}
@@ -154,6 +162,9 @@ def log_in(db: Session, ip: str, email: str, password: str) -> User:
     enforce_rate_limit(db, f"login-ip:{ip}", limit=50, window_seconds=900)
     # The key includes the IP so that a stranger's guesses cannot lock out the real user.
     enforce_rate_limit(db, f"login:{ip}:{email}", limit=10, window_seconds=900)
+    if email in DEMO_EMAILS:
+        # The password is public, so a lock would only keep visitors out.
+        return check_login(db, email, password)
     account_key = f"login-account:{email}"
     reject_if_limit_reached(db, account_key, limit=FAILED_LOGINS_PER_HOUR, window_seconds=3600)
     try:
@@ -167,13 +178,20 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def limit_demo_tokens(db: Session, user: User, ip: str) -> None:
+    """Other accounts have their own small limit, but everyone shares the demo ones."""
+    if user.email in DEMO_EMAILS:
+        enforce_rate_limit(db, f"demo-token:{ip}", limit=20, window_seconds=86_400)
+
+
 def make_room_for_token(db: Session, user_id: str) -> None:
     """Refuse a token over the limit. A shared demo account loses its oldest one instead."""
     tokens = list_mcp_tokens(db, user_id)
-    if len(tokens) < MAX_MCP_TOKENS:
-        return
     email = db.scalar(select(User.email).where(User.id == user_id))
-    if email not in DEMO_EMAILS:
+    is_demo = email in DEMO_EMAILS
+    if len(tokens) < (MAX_DEMO_TOKENS if is_demo else MAX_MCP_TOKENS):
+        return
+    if not is_demo:
         message = f"You already have {MAX_MCP_TOKENS} tokens. Revoke one first."
         raise TwiggyError("TOKEN_LIMIT", message, 409)
     db.delete(tokens[0])
@@ -192,13 +210,12 @@ def issue_token(db: Session, user_id: str, kind: str, label: str) -> tuple[str, 
     if kind == "mcp":
         make_room_for_token(db, user_id)
     plain_token = f"twiggy_{kind}_{secrets.token_urlsafe(32)}"
-    lifetime = SESSION_LIFETIME if kind == "session" else MCP_TOKEN_LIFETIME
     record = AccessToken(
         user_id=user_id,
         kind=kind,
         label=label,
         token_hash=hash_token(plain_token),
-        expires_at=utc_now() + lifetime,
+        expires_at=utc_now() + TOKEN_LIFETIMES[kind],
     )
     db.add(record)
     db.commit()
@@ -238,6 +255,6 @@ def revoke_mcp_token(db: Session, user: User, token_id: str) -> None:
         raise TwiggyError("TOKEN_NOT_FOUND", "No such token.", 404)
 
 
-def end_session(db: Session, token: str) -> None:
+def delete_token(db: Session, token: str) -> None:
     db.execute(delete(AccessToken).where(AccessToken.token_hash == hash_token(token)))
     db.commit()

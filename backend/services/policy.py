@@ -13,13 +13,22 @@ DIET_ALIASES = {
     "veg": "veg",
     "vegetarian": "veg",
     "pureveg": "veg",
+    "purevegetarian": "veg",
+    "vegonly": "veg",
+    "vegetarianonly": "veg",
     "jain": "jain",
+    "jainveg": "jain",
+    "jainvegetarian": "jain",
     "eggetarian": "eggetarian",
     "eggitarian": "eggetarian",
     "nonveg": "nonveg",
     "nonvegetarian": "nonveg",
     "vegan": "vegan",
 }
+
+
+# The dataset has no labels for these, but Jain food is made without them.
+NOT_IN_JAIN_FOOD = ("onion", "garlic")
 
 
 @dataclass(frozen=True)
@@ -43,7 +52,8 @@ def normalise_diet(text: str) -> str:
     letters_only = re.sub(r"[^a-z]", "", text.lower())
     if letters_only not in DIET_ALIASES:
         known_diets = ", ".join([*PROFILE_DIETS, "vegan"])
-        raise TwiggyError("UNKNOWN_DIET", f"Diet must be one of: {known_diets}.")
+        message = f"Diet must be one of: {known_diets}. Foods to avoid go in exclude_allergens."
+        raise TwiggyError("UNKNOWN_DIET", message)
     return DIET_ALIASES[letters_only]
 
 
@@ -66,7 +76,10 @@ def find_label_gaps(limits: FoodLimits) -> list[str]:
     warnings = []
     for allergen in untracked_allergens(limits.allergens):
         name = allergen.replace("_", " ")
-        warnings.append(f"Twiggy has no {name} labels. Please check with the restaurant.")
+        advice = "Please check with the restaurant."
+        if allergen in NOT_IN_JAIN_FOOD:
+            advice = "Only Jain-friendly dishes are allowed, because they are made without it."
+        warnings.append(f"Twiggy has no {name} labels. {advice}")
     if "vegan" in limits.diets:
         warnings.append(
             "Twiggy has no vegan labels. Showing vegetarian dishes without dairy; please check."
@@ -94,6 +107,8 @@ def contains_allergen(dish: Dish, allergen: str) -> bool:
         return True
     if allergen == "meat":
         return dish.veg_type == "nonveg"
+    if allergen in NOT_IN_JAIN_FOOD:
+        return not dish.jain_friendly
     words_in_name = split_words(dish.name)
     allergen_words = split_words(allergen.replace("_", " "))
     # An emoji has no words to compare, and must not match every dish.
@@ -109,6 +124,7 @@ def find_food_blocks(dish: Dish, limits: FoodLimits) -> list[Block]:
             blocks.append(Block(dish.id, "DIET_CONFLICT", message))
     for allergen in limits.allergens:
         if contains_allergen(dish, allergen):
-            message = f"{dish.name} contains {allergen.replace('_', ' ')}."
+            verb = "may contain" if allergen in NOT_IN_JAIN_FOOD else "contains"
+            message = f"{dish.name} {verb} {allergen.replace('_', ' ')}."
             blocks.append(Block(dish.id, "ALLERGEN_CONFLICT", message))
     return blocks

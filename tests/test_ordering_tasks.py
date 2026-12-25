@@ -93,8 +93,10 @@ async def test_an_allergy_named_only_in_chat_is_remembered(open_user, first_step
         await user.call(first_step, exclude_allergens=["peanuts"], **arguments)
         error = await user.error("add_to_cart", dish_id=PEANUT_DISH)
         assert error["code"] == "ALLERGEN_CONFLICT"
+        assert (await user.call("clear_cart"))["applied_allergens"] == ["peanut"]
         # The user takes it back.
-        assert (await user.call("clear_cart"))["applied_allergens"] == []
+        cleared = await user.call("clear_cart", forget_allergies=True)
+        assert cleared["applied_allergens"] == []
         assert (await user.call("add_to_cart", dish_id=PEANUT_DISH))["items"]
 
 
@@ -274,7 +276,7 @@ async def test_a_price_limit_holds_even_if_its_preview_failed(open_user):
 async def test_clearing_the_cart_keeps_the_profile(open_user):
     async with open_user(diet="veg", allergens=["peanut"]) as user:
         await user.call("search_restaurants", diet="vegan", exclude_allergens=["soy"])
-        cart = await user.call("clear_cart")
+        cart = await user.call("clear_cart", forget_allergies=True)
         assert (cart["applied_diets"], cart["applied_allergens"]) == (["veg"], ["peanut"])
         assert (await user.error("add_to_cart", dish_id=PEANUT_DISH))["code"] == "ALLERGEN_CONFLICT"
 

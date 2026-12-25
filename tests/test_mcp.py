@@ -259,8 +259,57 @@ async def test_bad_arguments_are_named(mcp_url, get_token, tool, arguments, fiel
         error = await user.error(tool, **arguments)
         assert error["code"] == "INVALID_INPUT"
         assert [problem["field"] for problem in error["details"]] == [field]
-        takes_limits = tool in {"search_restaurants", "get_menu", "add_to_cart"}
-        assert ("allergy" in error["message"]) == takes_limits
+        # An allergy may have been lost only when something besides a known field was sent.
+        assert ("allergy" in error["message"]) == (field != "max_total")
+
+
+@pytest.mark.parametrize("field", ["exclude_allergens", "allergies", "special_instructions"])
+async def test_an_allergy_sent_to_the_wrong_tool_says_how_to_save_it(mcp_url, get_token, field):
+    async with connect(mcp_url, get_token()) as user:
+        for tool in ("preview_order", "update_cart_item"):
+            error = await user.error(tool, **{field: ["peanut"]})
+            assert "save it with save_limits" in error["message"]
+        error = await user.error("clear_cart", **{field: ["peanut"]})
+        assert "Clear the cart first" in error["message"]
+
+
+async def test_limits_can_be_saved_before_any_search(mcp_url, get_token):
+    async with connect(mcp_url, get_token()) as user:
+        cart = await user.call("save_limits", exclude_allergens=["peanuts"], max_total=300)
+        assert (cart["applied_allergens"], cart["max_total"]) == (["peanut"], 300)
+        assert (await user.error("add_to_cart", dish_id="D0010"))["code"] == "ALLERGEN_CONFLICT"
+        await user.call("add_to_cart", dish_id=VEG_DISH)
+        assert (await user.error("preview_order"))["code"] == "OVER_LIMIT"
+        cart = await user.call("save_limits", remove_price_limit=True)
+        assert (cart["applied_allergens"], cart["max_total"]) == (["peanut"], None)
+        assert (await user.call("preview_order"))["confirmation_id"]
+
+
+async def test_a_new_price_limit_cancels_an_older_preview(mcp_url, get_token):
+    async with connect(mcp_url, get_token()) as user:
+        await user.call("add_to_cart", dish_id=VEG_DISH)
+        preview = await user.call("preview_order")
+        await user.call("save_limits", max_total=100)
+        error = await user.error("place_order", confirmation_id=preview["confirmation_id"])
+        assert error["code"] == "CONFIRMATION_INVALID"
+
+
+async def test_a_price_limit_in_the_wrong_field_is_pointed_out(mcp_url, get_token):
+    async with connect(mcp_url, get_token()) as user:
+        assert "max_total" in (await user.error("preview_order", budget=300))["message"]
+
+
+async def test_filler_words_are_not_searched_for(mcp_url, get_token):
+    async with connect(mcp_url, get_token()) as user:
+        everything = await user.call("search_restaurants")
+        filled = await user.call("search_restaurants", query="null", cuisine="Any", diet="none")
+        assert filled["restaurants"] == everything["restaurants"]
+
+
+async def test_a_wrong_order_id_does_not_sound_like_no_order(mcp_url, get_token):
+    async with connect(mcp_url, get_token()) as user:
+        assert "no orders yet" in (await user.error("track_order"))["message"]
+        assert "latest one" in (await user.error("track_order", order_id="latest"))["message"]
 
 
 async def test_the_list_of_bad_arguments_is_capped(mcp_url, get_token):
@@ -308,3 +357,28 @@ async def test_unknown_tools_and_crashes_are_readable(mcp_url, get_token, monkey
 def test_the_endpoint_never_holds_a_connection_open(mcp_url, get_token):
     headers = {"Accept": "text/event-stream", "Authorization": f"Bearer {get_token()}"}
     assert httpx.get(mcp_url, headers=headers, timeout=5).status_code == 405
+
+
+async def test_the_cart_says_when_it_cannot_be_ordered(mcp_url, get_token):
+    async with connect(mcp_url, get_token()) as user:
+        assert (await user.call("view_cart"))["problems"] == ["The cart is empty."]
+        cart = await user.call("add_to_cart", dish_id=VEG_DISH)
+        assert cart["problems"] == []
+        cart = await user.call("save_limits", max_total=100)
+        assert "above the limit of Rs 100" in cart["problems"][0]
+
+
+async def test_a_price_limit_cannot_be_set_and_removed_at_once(mcp_url, get_token):
+    async with connect(mcp_url, get_token()) as user:
+        error = await user.error("save_limits", max_total=200, remove_price_limit=True)
+        assert error["code"] == "INVALID_INPUT"
+
+
+async def test_no_onion_allows_only_jain_friendly_dishes(mcp_url, get_token):
+    async with connect(mcp_url, get_token()) as user:
+        cart = await user.call("save_limits", exclude_allergens=["onion", "garlic"])
+        assert "Only Jain-friendly" in cart["warnings"][0]
+        error = await user.error("add_to_cart", dish_id=VEG_DISH)
+        assert "may contain" in error["message"]
+        menu = await user.call("get_menu", restaurant_id="R001")
+        assert all(dish["jain_friendly"] == dish["can_order"] for dish in menu["dishes"])

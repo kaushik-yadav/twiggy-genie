@@ -267,6 +267,29 @@ class CartItemUpdate(StrictInput):
     quantity: whole_number(0, 50) = Field(description="0 removes the dish")
 
 
+class ClearCartInput(StrictInput):
+    forget_allergies: bool = Field(
+        default=False,
+        description="True only when the user takes back an allergy they named in chat. "
+        "Otherwise those allergies stay on",
+    )
+
+
+class SaveLimitsInput(ChatLimits):
+    max_total: whole_number(1, 1_000_000) | None = Field(
+        default=None, description="A price limit in rupees for the whole order"
+    )
+    remove_price_limit: bool = Field(
+        default=False, description="True only when the user drops their price limit"
+    )
+
+    @model_validator(mode="after")
+    def refuse_two_answers(self):
+        if self.max_total is not None and self.remove_price_limit:
+            raise ValueError("Send max_total or remove_price_limit, not both")
+        return self
+
+
 class PreviewInput(StrictInput):
     max_total: whole_number(1, 1_000_000) | None = Field(
         default=None,
@@ -277,6 +300,19 @@ class PreviewInput(StrictInput):
 
 class PlaceOrderInput(StrictInput):
     confirmation_id: RecordId = Field(description="From the preview the user said yes to")
+
+
+def join_lines(value: object) -> object:
+    return " ".join(value.split()) if isinstance(value, str) else value
+
+
+class ChatInput(StrictInput):
+    message: Annotated[plain_text(500, min_length=1), BeforeValidator(join_lines)]
+    chat_id: RecordId | None = Field(default=None, description="Leave out to start a new chat")
+    ask_id: RecordId | None = Field(
+        default=None,
+        description="From the newest card with a question. Without it, yes does nothing",
+    )
 
 
 class NoInput(StrictInput):

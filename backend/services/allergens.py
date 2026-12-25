@@ -37,7 +37,7 @@ CONNECTING_WORDS = set(
     "none nil nothing na n known cow please severe very strictly cannot cant dont do does can eat "
     "take only just also but if it that this they he she child kid son daughter wife husband "
     "anything everything containing contain avoid avoiding exclude excluding give want "
-    "like put use anaphylactic anaphylaxis".split()
+    "like put use anaphylactic anaphylaxis dietary restriction preference requirement".split()
 )
 
 SPELLING_MATCH_SCORE = 0.8
@@ -89,6 +89,9 @@ def parse_allergen_text(text: str) -> set[str]:
     """Read every allergen in a text. Words we do not know are kept, never dropped."""
     # Drops words like can't and the end of cow's, but keeps a quoted 'peanut'.
     plain_text = re.sub(r"\w+n['’]t\b|(?<=\w)['’](?:s|m|d|re|ve|ll)\b", " ", text.lower())
+    # Before splitting into words, or "avoid non-veg" would be read as "avoid veg".
+    plain_text = re.sub(r"\bnon[\s-]*veg(etarian)?\b", "meat", plain_text)
+    plain_text = re.sub(r"\bpure[\s-]*veg(etarian)?\b", "meat egg", plain_text)
     found = set()
     # Split first, so that 'shell, fish' is not read as shellfish.
     for phrase in re.split(r"[,;&/|\n，、]", plain_text):
@@ -123,12 +126,18 @@ def normalise_allergens(names: list[str]) -> list[str]:
     return sorted(result)
 
 
+# "No peanut allergy" denies one, but "no im allergic to peanuts" does not.
+DENIES_ALLERGY = re.compile(
+    r"\b(no|not|without|koi)\s+((?!(?:i|im|iam|we|he|she|they)\b)\w+\s+)?allerg"
+)
+
+
 def find_missed_allergies(
     text: str, already_avoided: list[str], dish_words: list[str]
 ) -> list[str]:
     """A safety net for wording such as 'peanuts, I'm allergic', which the search reader misses."""
     mentions_allergy = re.search(r"allerg|intoleran|coeliac|celiac|एलर्ज", text.lower())
-    denies_allergy = re.search(r"\b(no|not|without|koi)\s+(\w+\s+)?allerg", text.lower())
+    denies_allergy = DENIES_ALLERGY.search(text.lower())
     if not mentions_allergy or denies_allergy:
         return []
     missed = {name for name in normalise_allergens([text]) if name in WORDS_BY_ALLERGEN}
@@ -136,6 +145,15 @@ def find_missed_allergies(
         # In 'paneer, allergic to peanuts' the allergy is known, and paneer is the wanted dish.
         missed -= set(normalise_allergens(dish_words))
     return sorted(missed - set(already_avoided))
+
+
+def find_named_allergies(text: str) -> list[str]:
+    """What follows 'allergic to', so this one wording never depends on the model."""
+    if DENIES_ALLERGY.search(text.lower()):
+        return []
+    named = re.findall(r"allerg(?:ic|y) to ([^.,;:!?\n]+)", text.lower())
+    foods = [re.split(r"\b(?:but|so|please|can|give|get|order|want)\b", part)[0] for part in named]
+    return [name for name in normalise_allergens(foods) if name in WORDS_BY_ALLERGEN]
 
 
 def untracked_allergens(allergens: list[str]) -> list[str]:

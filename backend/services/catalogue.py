@@ -132,6 +132,12 @@ def load_city_dishes(db: Session, city: str) -> list[Dish]:
     return list(db.scalars(statement))
 
 
+def list_cuisines(db: Session, city: str) -> list[str]:
+    """Every cuisine that can be ordered in a city now."""
+    open_here = select(Restaurant.cuisine).where(Restaurant.city == city, Restaurant.is_open)
+    return sorted(set(db.scalars(open_here)))
+
+
 def has_all_words(text: str, wanted: list[str]) -> bool:
     """True when every wanted word appears. Wanting nothing matches nothing."""
     available = split_words(text)
@@ -283,7 +289,9 @@ def search_restaurants(db: Session, user: User, filters: SearchFilters) -> Searc
         ignored_words=drop_restaurant_names(meaning.ignored, query, matching_dishes),
         unmatched_words=drop_restaurant_names(meaning.unknown_words, query, matching_dishes),
         similar_restaurant_names=similar_names,
-        cuisines_in_city=sorted({dish.restaurant.cuisine for dish in dishes}),
+        cuisines_in_city=sorted(
+            {dish.restaurant.cuisine for dish in dishes if dish.restaurant.is_open}
+        ),
     )
 
 
@@ -293,7 +301,8 @@ def get_menu(
     """Return the full menu, dishes this user can order first, and the limits applied."""
     restaurant = db.get(Restaurant, restaurant_id.strip().upper())
     if restaurant is None:
-        raise TwiggyError("RESTAURANT_NOT_FOUND", f"No restaurant has id {restaurant_id}.", 404)
+        message = f"No restaurant has id {restaurant_id}. Search for its name first."
+        raise TwiggyError("RESTAURANT_NOT_FOUND", message, 404)
     diets = [diet] if diet else []
     limits = combine_limits(user, db.get(Cart, user.id), diets, exclude_allergens)
     views = [view_dish(dish, user, limits) for dish in restaurant.dishes]

@@ -1,3 +1,4 @@
+from ipaddress import IPv6Address, ip_address, ip_network
 from typing import Annotated
 
 from fastapi import Depends, Request
@@ -42,9 +43,22 @@ AccountOwner = Annotated[User, Depends(require_account_owner)]
 Shopper = Annotated[User, Depends(require_shopper)]
 
 
+def group_ip(ip: str) -> str:
+    """One home connection owns a whole IPv6 /64 block, so its addresses count as one."""
+    try:
+        address = ip_address(ip)
+    except ValueError:
+        return ip
+    if not isinstance(address, IPv6Address):
+        return ip
+    if address.ipv4_mapped:
+        return str(address.ipv4_mapped)
+    return str(ip_network((address, 64), strict=False))
+
+
 def client_ip(request: Request) -> str:
     """Trust x-real-ip only on Vercel, which overwrites any value the caller sends."""
     direct_ip = request.client.host if request.client else "unknown"
     if get_settings().is_deployed:
-        return request.headers.get("x-real-ip", direct_ip)
-    return direct_ip
+        return group_ip(request.headers.get("x-real-ip", direct_ip))
+    return group_ip(direct_ip)

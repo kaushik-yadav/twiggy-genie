@@ -9,10 +9,12 @@ from backend.models import User
 from backend.schemas import (
     AddToCartInput,
     CancelOrderInput,
+    ClearCartInput,
     GetMenuInput,
     NoInput,
     PlaceOrderInput,
     PreviewInput,
+    SaveLimitsInput,
     SearchInput,
     TrackOrderInput,
     UpdateCartItemInput,
@@ -57,6 +59,10 @@ def add_to_cart(db: Session, user: User, body: AddToCartInput) -> CartOutput:
     return show_cart(user, carts.add_to_cart(db, user, **body.model_dump()))
 
 
+def save_limits(db: Session, user: User, body: SaveLimitsInput) -> CartOutput:
+    return show_cart(user, carts.set_limits(db, user, **body.model_dump()))
+
+
 def update_cart_item(db: Session, user: User, body: UpdateCartItemInput) -> CartOutput:
     return show_cart(user, carts.update_cart_item(db, user, body.dish_id, body.quantity))
 
@@ -65,8 +71,8 @@ def view_cart(db: Session, user: User, body: NoInput) -> CartOutput:
     return show_cart(user, carts.get_cart(db, user, lock=True))
 
 
-def clear_cart(db: Session, user: User, body: NoInput) -> CartOutput:
-    return show_cart(user, carts.clear_cart(db, user))
+def clear_cart(db: Session, user: User, body: ClearCartInput) -> CartOutput:
+    return show_cart(user, carts.clear_cart(db, user, body.forget_allergies))
 
 
 def preview_order(db: Session, user: User, body: PreviewInput) -> PreviewOutput:
@@ -106,7 +112,7 @@ TOOLS = {
         "cuisine or restaurant name in query, and use the filters for everything else: price, "
         "spice, delivery time and allergens. Use veg_only for one vegetarian dish or a mixed "
         "group, and diet only when it covers the whole order. A diet stays on until the order is "
-        "placed, and allergies stay on until clear_cart. If nothing is found, "
+        "placed, and allergies stay on until the user takes them back. If nothing is found, "
         "left_out_dishes says why.",
     ),
     "get_menu": TwiggyTool(
@@ -116,6 +122,15 @@ TOOLS = {
         SAVES_LIMITS,
         "Show every dish of one restaurant. Dishes with can_order false must not be offered; "
         "blocked_reasons explains why. diet and exclude_allergens stay on, as in a search.",
+    ),
+    "save_limits": TwiggyTool(
+        save_limits,
+        SaveLimitsInput,
+        CartOutput,
+        SAVES_LIMITS,
+        "Save an allergy, a food that makes the user ill, a diet or a price limit for the whole "
+        "order as soon as they name it, even when there is nothing to search for yet. Every later "
+        "search, cart and preview then respects it.",
     ),
     "add_to_cart": TwiggyTool(
         add_to_cart,
@@ -143,12 +158,12 @@ TOOLS = {
     ),
     "clear_cart": TwiggyTool(
         clear_cart,
-        NoInput,
+        ClearCartInput,
         CartOutput,
         ASK_USER_FIRST,
-        "Empty the cart and forget the diet, allergies and price limit named in chat. Call this "
-        "only when the user asks to start over or takes back something they said. Their saved "
-        "profile still applies.",
+        "Empty the cart and forget the diet and price limit named in chat. Call this only when "
+        "the user asks to start over or takes back something they said. Allergies stay on unless "
+        "forget_allergies is true. Their saved profile always applies.",
     ),
     "preview_order": TwiggyTool(
         preview_order,
@@ -173,7 +188,7 @@ TOOLS = {
         TrackOrderInput,
         OrderOutput,
         READS,
-        "Show the status of an order.",
+        "Show the status of an order. Leave order_id out for the latest one.",
     ),
     "cancel_order": TwiggyTool(
         cancel_order,

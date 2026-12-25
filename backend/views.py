@@ -7,8 +7,8 @@ from backend.models import Cart, Order, Restaurant, User, utc_now
 from backend.services.carts import (
     cart_eta,
     cart_total,
-    find_cart_blocks,
     is_over_budget,
+    list_cart_problems,
     list_cart_warnings,
 )
 from backend.services.catalogue import DishView, RestaurantResult, SearchResult
@@ -230,6 +230,12 @@ class OrderOutput(BaseModel):
     tracking_note: str
 
 
+class UsualOrder(BaseModel):
+    restaurant_id: str
+    restaurant_name: str
+    items: list[CartLine]
+
+
 class PlaceOrderOutput(BaseModel):
     status: Literal["placed", "needs_second_confirmation"] = Field(
         description="Only 'placed' means the order went through"
@@ -270,7 +276,7 @@ def show_cart(user: User, cart: Cart) -> CartOutput:
         max_total=cart.max_total,
         over_usual_budget=is_over_budget(user, cart),
         warnings=list_cart_warnings(user, cart),
-        problems=[block.message for block in find_cart_blocks(cart, user)],
+        problems=list_cart_problems(user, cart),
     )
 
 
@@ -311,6 +317,14 @@ def show_order(order: Order) -> OrderOutput:
         can_cancel=status in CANCELLABLE_STAGES,
         timeline=timeline,
         tracking_note=TRACKING_NOTE,
+    )
+
+
+def show_usual_order(order: Order) -> UsualOrder:
+    return UsualOrder(
+        restaurant_id=order.restaurant_id,
+        restaurant_name=order.restaurant.name,
+        items=show_order(order).items,
     )
 
 
