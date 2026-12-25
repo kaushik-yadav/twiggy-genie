@@ -25,10 +25,9 @@ def load_menu_words() -> frozenset[str]:
 
 
 @lru_cache
-def load_name_endings() -> frozenset[str]:
-    """The word before the number in a restaurant name: 'point' in 'Spice Point 50'."""
+def load_restaurant_names() -> frozenset[str]:
     restaurants = json.loads((DATA_FOLDER / "restaurants.json").read_text(encoding="utf-8"))
-    return frozenset(place["name"].lower().split()[-2] for place in restaurants)
+    return frozenset(place["name"].lower() for place in restaurants)
 
 
 def is_on_menu(choice: str) -> bool:
@@ -38,8 +37,11 @@ def is_on_menu(choice: str) -> bool:
 
 def list_amounts(message: str) -> list[str]:
     """The numbers in a message, without the ones that belong to a restaurant name."""
-    endings = "|".join(sorted(load_name_endings()))
-    text = re.sub(rf"\b({endings})\s+\d+\b", r"\1", message.lower().replace(",", ""))
+    text = " ".join(message.lower().replace(",", "").split())
+    for name in re.findall(r"\b\w+ \w+ \d+\b", text):
+        # Only a whole name counts, or 'at this point 200 is my max' would lose its limit.
+        if name in load_restaurant_names():
+            text = text.replace(name, " ")
     return re.findall(r"\d+", text)
 
 

@@ -14,7 +14,7 @@ from backend.models import AccessToken, Chat, User, utc_now
 from backend.services import chat_limits, chats
 from backend.services.chats import TURN_LIFETIME
 from backend.services.rate_limit import RateLimit, count_attempt
-from tests.genie_helpers import ScriptedModel
+from tests.genie_helpers import ScriptedModel, keep_everything
 
 ADD_DOSA = ("add_to_cart", {"dish_id": "D0001"})
 PREVIEW = ("preview_order", {"note": "A good pick."})
@@ -27,7 +27,8 @@ def play(monkeypatch, server_url):
 
     def script(*replies) -> ScriptedModel:
         model = ScriptedModel(*replies)
-        monkeypatch.setattr("backend.api.chat.GenieTurn", partial(GenieTurn, ask=model))
+        turn = partial(GenieTurn, ask=model, find_food=keep_everything)
+        monkeypatch.setattr("backend.api.chat.GenieTurn", turn)
         return model
 
     return script

@@ -4,6 +4,16 @@ from backend.services.words import split_words
 
 # Every sentence Genie says from code, in English and in Hinglish.
 PHRASES = {
+    "only_food": (
+        "I only do food orders here. What do you feel like eating?",
+        "Main sirf khane ke order mein madad karta hoon. Kya khana chahenge?",
+    ),
+    "rest_left_out": (
+        "I only do food orders, so I left the rest out.",
+        "Main sirf khane ke order karta hoon, isliye baaki chhod diya.",
+    ),
+    "some_options": ("Here are some options.", "Yeh kuch options hain."),
+    "what_to_eat": ("What do you feel like eating?", "Kya khana chahenge?"),
     "order_placed": (
         "Done! Your order from {restaurant} is placed.",
         "Ho gaya! {restaurant} se aapka order place ho gaya.",

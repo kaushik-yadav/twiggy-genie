@@ -128,7 +128,8 @@ def normalise_allergens(names: list[str]) -> list[str]:
 
 # "No peanut allergy" denies one, but "no im allergic to peanuts" does not.
 DENIES_ALLERGY = re.compile(
-    r"\b(no|not|without|koi)\s+((?!(?:i|im|iam|we|he|she|they)\b)\w+\s+)?(allerg|intoleran)"
+    r"\b(no|not|without|koi)\s+"
+    r"((?!(?:i|im|iam|we|he|she|they|other|more|further)\b)\w+\s+)?(allerg|intoleran)"
 )
 
 
