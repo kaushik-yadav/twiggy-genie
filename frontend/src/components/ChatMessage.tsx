@@ -37,10 +37,11 @@ interface Props {
   message: Message
   isLatest: boolean
   isBusy: boolean
+  canReply: boolean
   onReply: (text: string) => void
 }
 
-export function ChatMessage({ message, isLatest, isBusy, onReply }: Props) {
+export function ChatMessage({ message, isLatest, isBusy, canReply, onReply }: Props) {
   if (message.role === 'user') return <p className="said">{message.text}</p>
   const isWorking = isLatest && isBusy
   const isWaiting = isWorking && !message.text && message.steps.every((step) => step.ok !== undefined)
@@ -50,7 +51,7 @@ export function ChatMessage({ message, isLatest, isBusy, onReply }: Props) {
       {message.text && <p className="answer-text">{withRupeeSign(message.text)}</p>}
       {isWaiting && <p className="thinking">Genie is thinking</p>}
       {message.cards.map((card, position) => (
-        <CardView key={position} card={card} canReply={isLatest && !isBusy} onReply={onReply} />
+        <CardView key={position} card={card} canReply={isLatest && !isBusy && canReply} onReply={onReply} />
       ))}
       {message.error && (
         <p className="form-error" role="alert">

@@ -1,5 +1,7 @@
 import type { ChatEvent } from './types'
 
+const OFFLINE = 'You seem to be offline. Check your connection and try again.'
+
 export class ApiError extends Error {
   status: number
 
@@ -32,7 +34,7 @@ async function request(method: string, path: string, body?: object): Promise<Res
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
     body: body ? JSON.stringify(body) : undefined,
   }).catch(() => {
-    throw new ApiError(0, 'You seem to be offline. Check your connection and try again.')
+    throw new ApiError(0, OFFLINE)
   })
   if (!response.ok) throw await readError(response)
   return response
@@ -41,6 +43,17 @@ async function request(method: string, path: string, body?: object): Promise<Res
 export async function callApi<T>(method: string, path: string, body?: object): Promise<T> {
   const response = await request(method, path, body)
   return response.status === 204 ? (undefined as T) : response.json()
+}
+
+/** Turn a recording into text. */
+export async function writeDown(audio: Blob): Promise<string> {
+  const headers = { 'Content-Type': audio.type }
+  const response = await fetch('/api/voice', { method: 'POST', headers, body: audio }).catch(() => {
+    throw new ApiError(0, OFFLINE)
+  })
+  if (!response.ok) throw await readError(response)
+  const heard: { text: string } = await response.json()
+  return heard.text
 }
 
 /** Send a message to Genie and hand over each event as it arrives. */
