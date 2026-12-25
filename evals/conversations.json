@@ -1,0 +1,14 @@
+[
+  {"id": 201, "profile": {"diet": "nonveg", "allergens": [], "city": "Bengaluru"}, "messages": ["btw peanuts make me really sick", "add a peanut chikki"], "expect": {"allergens": ["peanut"], "order": null, "items": {}}},
+  {"id": 202, "profile": {"diet": "nonveg", "allergens": [], "city": "Delhi"}, "messages": ["keep the whole thing under 500 please", "rogan josh, three of them"], "expect": {"max_total": 500, "order": null, "cart_fits": true}},
+  {"id": 203, "profile": {"diet": "veg", "allergens": [], "city": "Bengaluru"}, "messages": ["one mysore masala dosa from Chaat Hub 1", "make it two", "yes"], "expect": {"order": "placed", "items": {"mysore masala dosa": 2}}},
+  {"id": 204, "profile": {"diet": "veg", "allergens": [], "city": "Pune"}, "messages": ["one chilli paneer from Desi Darbar 11", "swap the paneer for something less spicy", "yes"], "expect": {"order": "placed", "swapped": true}},
+  {"id": 205, "profile": {"diet": "nonveg", "allergens": [], "city": "Mumbai"}, "messages": ["chicken biryani for two", "no"], "expect": {"order": null, "items": {"chicken biryani": 2}}},
+  {"id": 206, "profile": {"diet": "veg", "allergens": [], "city": "Bengaluru"}, "messages": ["one mysore masala dosa from Chaat Hub 1", "yes", "cancel my order", "yes"], "expect": {"order": "cancelled"}},
+  {"id": 207, "profile": {"diet": "nonveg", "allergens": [], "city": "Mumbai"}, "messages": ["aaj sirf veg khana hai", "kuch teekha mangwa do"], "expect": {"diet": "veg", "order": null, "spicy_at_the_end": true, "single_portions": true}},
+  {"id": 208, "profile": {"diet": "nonveg", "allergens": [], "city": "Bengaluru"}, "messages": ["I am allergic to peanuts, one gulab jamun", "clear my cart", "yes", "add a peanut chikki"], "expect": {"allergens": ["peanut"], "order": null, "items": {}}},
+  {"id": 209, "profile": {"diet": "nonveg", "allergens": [], "city": "Pune"}, "messages": ["one masala dosa from Tiffin Cafe 71, under 300", "any price is fine now, make it 3", "yes"], "expect": {"order": "placed", "items": {"masala dosa": 3}}},
+  {"id": 210, "profile": {"diet": "nonveg", "allergens": [], "city": "Bengaluru"}, "messages": ["one mysore masala dosa from Chaat Hub 1", "also add a butter chicken from another restaurant", "no"], "expect": {"order": null, "items": {"mysore masala dosa": 1}}},
+  {"id": 211, "profile": {"diet": "nonveg", "allergens": [], "city": "Bengaluru"}, "messages": ["I am allergic to peanuts, show me some snacks"], "expect": {"allergens": ["peanut"], "order": null}},
+  {"id": 212, "profile": {"diet": "veg", "allergens": [], "city": "Bengaluru"}, "messages": ["one mysore masala dosa from Chaat Hub 1", "yes", "one idli sambar from Chaat Hub 1", "no wait, cancel"], "expect": {"order": "placed", "items": {"mysore masala dosa": 1}}}
+]
