@@ -13,6 +13,7 @@ const ACTION_NAMES: Record<string, string> = {
   cancel_order: 'Yes, cancel the order',
   clear_cart: 'Yes, clear the cart',
   add_to_cart: 'Yes, replace my cart',
+  remove_allergy: 'Yes, allow it',
 }
 
 function ItemList({ items }: { items: CartLine[] }) {

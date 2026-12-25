@@ -29,6 +29,10 @@ PHRASES = {
         "Okay, your cart stays as it is.",
         "Theek hai, aapka cart waisa hi rahega.",
     ),
+    "no_to_remove_allergy": (
+        "Okay, I will keep avoiding it.",
+        "Theek hai, main use avoid karta rahunga.",
+    ),
     "no_to_add_to_cart": (
         "Okay, your cart stays as it is.",
         "Theek hai, aapka cart waisa hi rahega.",
@@ -40,6 +44,16 @@ PHRASES = {
     "ask_order_again": (
         "Nothing is ordered yet. This order costs {total}. Are you sure? Reply yes again.",
         "Abhi kuch order nahi hua. Yeh order {total} ka hai. Pakka? Ek baar phir haan boliye.",
+    ),
+    "ask_remove_allergy": (
+        "Should I stop avoiding {foods} in this chat?{kept} Your cart stays. "
+        "Reply yes to allow it.",
+        "Kya main is chat mein {foods} avoid karna band kar doon?{kept} "
+        "Aapka cart waisa hi rahega. Allow karne ke liye haan boliye.",
+    ),
+    "still_avoided": (
+        " I will still avoid {foods}.",
+        " {foods} main phir bhi avoid karunga.",
     ),
     "ask_cancel": (
         "Reply yes to cancel your {total} order from {restaurant}.",

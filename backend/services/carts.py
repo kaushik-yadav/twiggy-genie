@@ -8,7 +8,7 @@ from backend.errors import TwiggyError
 from backend.geo import travel_minutes
 from backend.models import Cart, CartItem, Confirmation, Dish, Restaurant, User
 from backend.services.accounts import DEMO_EMAILS
-from backend.services.allergens import normalise_allergens
+from backend.services.allergens import normalise_allergens, read_taken_back
 from backend.services.catalogue import (
     DishView,
     SearchFilters,
@@ -269,6 +269,27 @@ def clear_cart(db: Session, user: User, forget_allergies: bool = False) -> Cart:
     empty_cart(cart)
     if forget_allergies:
         cart.extra_allergens = []
+    db.commit()
+    return cart
+
+
+def remove_allergies(db: Session, user: User, allergens: list[str]) -> Cart:
+    """Take back allergies named in chat. The ones saved in the account always stay."""
+    cart = get_cart(db, user, lock=True)
+    named = read_taken_back(allergens, cart.extra_allergens)
+    if named is None:
+        message = f"This is not clear. Send one of these names: {cart.extra_allergens}."
+        raise TwiggyError("NOT_CLEAR", message)
+    named = set(named)
+    if named & set(user.allergens):
+        message = "This allergy is saved in the user's account, so only they can remove it, in "
+        raise TwiggyError("SAVED_IN_ACCOUNT", message + "Account. It is still avoided.", 409)
+    if not named & set(cart.extra_allergens):
+        message = f"This is not avoided in this chat. Avoided now: {cart.extra_allergens}."
+        raise TwiggyError("NOT_AVOIDED", message, 404)
+    cart.extra_allergens = [name for name in cart.extra_allergens if name not in named]
+    # A new version makes older previews invalid.
+    cart.version += 1
     db.commit()
     return cart
 

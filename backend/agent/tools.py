@@ -138,6 +138,10 @@ class TwiggyTools:
                 properties = {**parameters.get("properties", {}), "note": NOTE_FOR_USER}
                 parameters = {**parameters, "properties": properties, "required": ["note"]}
             description = tool.description or ""
+            if name == "clear_cart":
+                # Genie takes back an allergy with remove_allergy, which keeps the cart.
+                description = "Empty the cart and forget the diet and price limit named in chat."
+                parameters = {"type": "object", "properties": {}}
             if name == "add_to_cart":
                 description += " replace_cart asks the user first."
             listed.append({"name": name, "description": description, "parameters": parameters})

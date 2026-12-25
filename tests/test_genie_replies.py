@@ -13,7 +13,7 @@ from backend.agent.llm import (
     gemini_contents,
 )
 from backend.agent.phrases import PHRASES, is_hinglish
-from backend.agent.replies import read_reply
+from backend.agent.replies import asks_to_repeat, only_promises, read_reply
 
 
 @pytest.mark.parametrize(
@@ -117,3 +117,42 @@ def test_the_language_follows_the_newest_telling_message(messages, expected):
 def test_both_languages_use_the_same_values(name):
     english, hinglish = (set(re.findall(r"{(\w+)}", text)) for text in PHRASES[name])
     assert english == hinglish
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("Could you repeat it", True),
+        ("say that again please", True),
+        ("Can you show me the options again?", True),
+        ("phir se bolo", True),
+        ("दोबारा बताओ", True),
+        ("repeat my last order", False),
+        ("order it again", False),
+        ("show me sweets again", False),
+        ("say it", False),
+    ],
+)
+def test_asking_to_hear_the_answer_again(message, expected):
+    assert asks_to_repeat(message) is expected
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        ("I’ll look up the biryani options again and find the cheapest.", True),
+        ("Let me check that for you.", True),
+        ("Main abhi dekhta hoon.", True),
+        ("Sure, let me check the menu.", True),
+        ("Those are the biryani options. I'll find the cheapest.", True),
+        ("Pick one and I will add it.", False),
+        ("Nothing was ordered. I'll add nothing until you say so.", False),
+        ("I'll add it once you confirm.", False),
+        ("I'll avoid peanuts from now on.", False),
+        ("Let me know what you want instead.", False),
+        ("Which dish should I look for? Then I'll find it.", False),
+        ("Your order is on its way.", False),
+    ],
+)
+def test_a_promise_to_act_is_noticed(answer, expected):
+    assert only_promises(answer) is expected

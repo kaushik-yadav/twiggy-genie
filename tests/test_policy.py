@@ -257,3 +257,19 @@ def test_other_ways_to_write_a_diet(written, diet):
 )
 def test_allergic_to_is_read_in_code(text, expected):
     assert find_named_allergies(text) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "named"),
+    [
+        ("It's not an intolerance, I'm allergic to dairy", ["dairy"]),
+        ("I'm not lactose intolerant, but I am allergic to peanuts", ["peanut"]),
+        ("I'm not lactose intolerant but I am allergic to peanuts", ["peanut"]),
+        ("not allergic to soy and I'm allergic to eggs", ["egg"]),
+        ("I'm not lactose intolerant", []),
+        ("I'm not allergic to peanuts, show me dosas", []),
+    ],
+)
+def test_denying_one_allergy_keeps_the_others(text, named):
+    assert find_named_allergies(text) == named
+    assert find_missed_allergies(text, [], []) == named

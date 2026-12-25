@@ -1,4 +1,5 @@
 import json
+import re
 import secrets
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -19,17 +20,23 @@ from backend.agent.llm import (
 )
 from backend.agent.phrases import Phrases, is_hinglish
 from backend.agent.prompt import INSTRUCTIONS
-from backend.agent.replies import read_reply
+from backend.agent.replies import asks_to_repeat, only_promises, read_reply
 from backend.agent.tools import PLACE_ORDER, ToolResult, TwiggyTools, failed, text_for_model
 from backend.models import Chat
-from backend.services.allergens import find_missed_allergies, find_named_allergies
+from backend.services.allergens import (
+    find_missed_allergies,
+    find_named_allergies,
+    read_taken_back,
+)
 from backend.services.words import split_words
 
 # Enough for an order with ten different dishes.
 MAX_TOOL_CALLS = 16
 MAX_MODEL_CALLS = 10
 MESSAGES_FOR_MODEL = 20
-CART_TOOLS = {"add_to_cart", "update_cart_item", "view_cart", "clear_cart", "save_limits"}
+CART_TOOLS = {
+    "add_to_cart", "update_cart_item", "view_cart", "clear_cart", "save_limits", "remove_allergy"
+}  # fmt: skip
 # The preview no longer matches the cart, so the user must see a new one.
 OUTDATED_PREVIEW = {
     "CONFIRMATION_INVALID", "CONFIRMATION_USED", "CONFIRMATION_EXPIRED", "PREVIEW_OUTDATED"
@@ -109,6 +116,7 @@ class GenieTurn:
         # What a search did not find, and the other dishes found after that.
         self.not_found = ""
         self.substitutes: set[str] = set()
+        self.substitute_restaurants: set[str] = set()
         self.cart: dict = {"items": []}
         self.items_before: list[dict] = []
         self.entries: list[Entry] = []
@@ -134,8 +142,10 @@ class GenieTurn:
             self.save_answer()
 
     async def answer(self, message: str, pending: dict | None) -> None:
-        if not pending and self.was_offered_dishes() and read_reply(message, "offer") == "no":
+        if not pending and self.can_say_no() and read_reply(message, "offer") == "no":
             await self.say(self.phrases.get("none_of_those"))
+            return
+        if asks_to_repeat(message) and await self.repeat_answer(pending):
             return
         reply = read_reply(message, pending["action"]) if pending else None
         if reply == "no":
@@ -150,11 +160,38 @@ class GenieTurn:
         if not self.finished:
             await self.let_model_act()
 
-    def was_offered_dishes(self) -> bool:
-        """A plain no to offered dishes must never change the cart."""
+    def last_answer(self) -> dict:
         answers = [entry for entry in self.chat.messages if entry["role"] == "assistant"]
-        last_cards = answers[-1]["cards"] if answers else []
-        return any(card["type"] == "offer" for card in last_cards)
+        return answers[-1] if answers else {"text": "", "cards": []}
+
+    def can_say_no(self) -> bool:
+        """A plain no to offered dishes, or to an idea in words, must never change the cart."""
+        card_types = {card["type"] for card in self.last_answer()["cards"]}
+        if "offer" in card_types:
+            return True
+        # After a question or an order, a no can mean many things, so the model reads it.
+        is_idea = bool(self.last_answer()["text"]) and not self.chat.asked_last_turn
+        return is_idea and "order" not in card_types
+
+    async def repeat_answer(self, pending: dict | None) -> bool:
+        """Show the last answer again. The model would search again and pick other dishes."""
+        last = self.last_answer()
+        is_waiting = any("ask_id" in card for card in last["cards"])
+        # An order moves on, and a question that ran out cannot be answered any more.
+        is_outdated = any(card["type"] == "order" for card in last["cards"])
+        if is_outdated or (is_waiting and not pending) or not (last["text"] or last["cards"]):
+            return False
+        self.finished = True
+        self.asked = self.chat.asked_last_turn
+        self.chat.pending = pending
+        if last["text"]:
+            await self.say(last["text"])
+        for card in last["cards"]:
+            if "ask_id" in card:
+                await self.wait_for_yes(pending, card)
+            else:
+                await self.show(card)
+        return True
 
     def save_answer(self) -> None:
         # A question written as plain text counts too.
@@ -201,6 +238,8 @@ class GenieTurn:
         self.forget_dishes_after_new_limits(arguments)
         if result.ok and name == "search_restaurants":
             self.remember_search(arguments, result.body)
+        if result.ok and name == "get_menu":
+            self.remember_menu(result.body)
         self.remember_dishes(result)
         self.remember_price_limits(name, arguments, result)
         return result
@@ -214,10 +253,19 @@ class GenieTurn:
         words = set(split_words(wanted)) - {"food", "dish"}
         # Searching 'chicken' after 'chicken biryani' was not found is still something else.
         is_broader = words < set(split_words(self.not_found))
-        was_named = words & set(split_words(self.message)) and not is_broader
+        # Every word counts: 'Spice Kitchen 79' shares one with 'Spice House 7'.
+        was_named = words and words <= set(split_words(self.message)) and not is_broader
         if self.not_found and not was_named:
-            dishes = [dish for entry in body["restaurants"] for dish in entry["top_dishes"]]
-            self.substitutes |= {dish["dish_id"] for dish in dishes} - self.seen_dishes.keys()
+            for entry in body["restaurants"]:
+                self.substitute_restaurants.add(entry["restaurant_id"])
+                self.add_substitutes(entry["top_dishes"])
+
+    def remember_menu(self, body: dict) -> None:
+        if body["restaurant"]["restaurant_id"] in self.substitute_restaurants:
+            self.add_substitutes(body["dishes"])
+
+    def add_substitutes(self, dishes: list[dict]) -> None:
+        self.substitutes |= {dish["dish_id"] for dish in dishes} - self.seen_dishes.keys()
 
     def remember_price_limits(self, name: str, arguments: dict, result: ToolResult) -> None:
         if is_amount(arguments.get("max_price")):
@@ -272,6 +320,9 @@ class GenieTurn:
             if self.only_asked_to_clear():
                 self.finished = True
                 return
+        if pending["action"] == "remove_allergy":
+            foods = cards.name_foods(pending["arguments"]["allergens"])
+            done = f"Dishes with {foods} are allowed again. The cart did not change."
         self.note(f"The user said yes. {done} Finish what they asked for before that, if anything.")
 
     def only_asked_to_clear(self) -> bool:
@@ -373,11 +424,18 @@ class GenieTurn:
                 )
 
     async def run_model(self) -> None:
+        was_reminded = False
         for number in range(1, MAX_MODEL_CALLS + 1):
             is_last = number == MAX_MODEL_CALLS or self.usage.tool_calls >= MAX_TOOL_CALLS
             offered_tools = [] if is_last else self.tools.list_for_model(self.can_ask)
+            text_before = self.text
             reply = await self.ask_and_stream(offered_tools)
             self.entries.append(reply)
+            can_remind = not is_last and not was_reminded and not reply.tool_calls
+            if can_remind and only_promises(reply.text):
+                was_reminded = True
+                await self.take_back_promise(text_before)
+                continue
             for call in reply.tool_calls:
                 text = await self.handle_call(call)
                 self.entries.append(ToolOutput(call, text))
@@ -387,6 +445,16 @@ class GenieTurn:
                 break
         if not self.text:
             await self.say("Sorry, I could not finish that. Could you say it another way?")
+
+    async def take_back_promise(self, text_before: str) -> None:
+        """'I will look that up' with no tool call would leave the user waiting for nothing."""
+        self.text = text_before
+        await self.emit({"type": "text_reset", "text": text_before})
+        self.note(
+            "You said what you will do, but your turn ends with your answer, so nothing would "
+            "happen. The user did not see it. Do it now with the tools, or call ask_user if you "
+            "cannot go on without the user."
+        )
 
     async def add_context(self) -> None:
         """Tell the model the real cart, so 'make it two' never works on a remembered one."""
@@ -562,7 +630,16 @@ class GenieTurn:
         if result.error_code == "DIFFERENT_RESTAURANT" and wants_new_cart:
             pending = {"action": "add_to_cart", "arguments": {**arguments, "replace_cart": True}}
             await self.wait_for_yes(pending, cards.replace_card(dish, quantity))
+        if result.ok:
+            await self.keep_named_price()
         return result
+
+    async def keep_named_price(self) -> None:
+        """'A dosa under 300' limits the order, even when the model only filtered by the price."""
+        numbers = re.findall(r"\d+", self.message.replace(",", ""))
+        was_named = str(self.dish_limit) in numbers
+        if was_named and self.price_limit is None and self.cart["total"] <= self.dish_limit:
+            await self.use_tool("save_limits", {"max_total": self.dish_limit})
 
     async def refuse_add(self, code: str, message: str, arguments: dict) -> ToolResult:
         """Refuse before anything changes, but still save an allergy or diet sent with it."""
@@ -596,14 +673,38 @@ class GenieTurn:
         """Look in this turn's results, then in the dishes offered earlier in the chat."""
         return self.seen_dishes.get(dish_id) or self.list_offered_before().get(dish_id)
 
+    async def ask_to_remove_allergy(self, arguments: dict) -> ToolResult:
+        """Only an allergy named in chat can be taken back here, and only after a yes."""
+        given = arguments.get("allergens")
+        names = [str(name) for name in given] if isinstance(given, list) else []
+        avoided = self.cart.get("applied_allergens", [])
+        named = read_taken_back(names, avoided)
+        if named is None:
+            return failed("NOT_CLEAR", f"This is not clear. Send one of these names: {avoided}.")
+        saved = self.context.get("saved_allergies", [])
+        removed = [name for name in named if name in avoided and name not in saved]
+        if not removed and set(named) & set(saved):
+            message = "This allergy is saved in Account, and only they can change it there. It is "
+            message += "still avoided. Tell them, and offer dishes that are safe."
+            return failed("SAVED_IN_ACCOUNT", message)
+        if not removed:
+            message = f"That is not avoided in this chat. Avoided now: {avoided}. Go on."
+            return failed("NOT_AVOIDED", message)
+        still_avoided = [name for name in avoided if name not in removed]
+        card = cards.remove_allergy_card(removed, still_avoided, self.phrases)
+        pending = {"action": "remove_allergy", "arguments": {"allergens": removed}}
+        await self.wait_for_yes(pending, card)
+        return ToolResult(True, {})
+
     async def hold_action(self, name: str, arguments: dict) -> ToolResult:
-        """Ask for a yes before cancelling an order or clearing the cart."""
+        """Ask for a yes before anything that cannot be undone or makes the order less safe."""
+        if name == "remove_allergy":
+            return await self.ask_to_remove_allergy(arguments)
         if name == "clear_cart":
             if self.was_cleared:
                 return failed("ALREADY_CLEARED", "The cart is already empty. Answer the user now.")
-            forget_allergies = arguments.get("forget_allergies") is True
-            arguments = {"forget_allergies": forget_allergies}
-            card = cards.clear_card(forget_allergies)
+            arguments = {}
+            card = cards.clear_card()
         else:
             found = await self.use_tool("track_order", arguments)
             if not found.ok:

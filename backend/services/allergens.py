@@ -128,17 +128,29 @@ def normalise_allergens(names: list[str]) -> list[str]:
 
 # "No peanut allergy" denies one, but "no im allergic to peanuts" does not.
 DENIES_ALLERGY = re.compile(
-    r"\b(no|not|without|koi)\s+((?!(?:i|im|iam|we|he|she|they)\b)\w+\s+)?allerg"
+    r"\b(no|not|without|koi)\s+((?!(?:i|im|iam|we|he|she|they)\b)\w+\s+)?(allerg|intoleran)"
 )
+
+
+def drop_denials(text: str) -> str:
+    """'Not lactose intolerant, but allergic to peanuts' denies only its first part."""
+    parts = re.split(r"[,.;:!?\n]|\bbut\b|\band (?=i\b|im\b)", text.lower())
+    return ", ".join(part for part in parts if not DENIES_ALLERGY.search(part))
+
+
+def read_taken_back(names: list[str], avoided: list[str]) -> list[str] | None:
+    """The allergens a user takes back. None when a word is unclear, so nothing is guessed."""
+    named = normalise_allergens(names)
+    unclear = [name for name in named if name not in WORDS_BY_ALLERGEN and name not in avoided]
+    return None if unclear else named
 
 
 def find_missed_allergies(
     text: str, already_avoided: list[str], dish_words: list[str]
 ) -> list[str]:
     """A safety net for wording such as 'peanuts, I'm allergic', which the search reader misses."""
-    mentions_allergy = re.search(r"allerg|intoleran|coeliac|celiac|एलर्ज", text.lower())
-    denies_allergy = DENIES_ALLERGY.search(text.lower())
-    if not mentions_allergy or denies_allergy:
+    text = drop_denials(text)
+    if not re.search(r"allerg|intoleran|coeliac|celiac|एलर्ज", text):
         return []
     missed = {name for name in normalise_allergens([text]) if name in WORDS_BY_ALLERGEN}
     if any(name in WORDS_BY_ALLERGEN for name in already_avoided):
@@ -149,9 +161,7 @@ def find_missed_allergies(
 
 def find_named_allergies(text: str) -> list[str]:
     """What follows 'allergic to', so this one wording never depends on the model."""
-    if DENIES_ALLERGY.search(text.lower()):
-        return []
-    named = re.findall(r"allerg(?:ic|y) to ([^.,;:!?\n]+)", text.lower())
+    named = re.findall(r"allerg(?:ic|y) to ([^.,;:!?\n]+)", drop_denials(text))
     foods = [re.split(r"\b(?:but|so|please|can|give|get|order|want)\b", part)[0] for part in named]
     return [name for name in normalise_allergens(foods) if name in WORDS_BY_ALLERGEN]
 

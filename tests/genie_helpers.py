@@ -42,6 +42,7 @@ class GenieUser:
     def __init__(self, url: str, token: str):
         self.url = url
         self.token = token
+        self.context = {"city": "Bengaluru"}
         self.chat = Chat(
             id="chat", user_id="user", messages=[], pending=None, asked_last_turn=False
         )
@@ -66,7 +67,7 @@ class GenieUser:
             events.append(event)
 
         async with self.tools() as tools:
-            turn = GenieTurn(self.chat, {"city": "Bengaluru"}, tools, emit, model)
+            turn = GenieTurn(self.chat, self.context, tools, emit, model)
             await turn.run(message)
         assert model.replies == []
         turn.events = events

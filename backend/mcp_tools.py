@@ -14,6 +14,7 @@ from backend.schemas import (
     NoInput,
     PlaceOrderInput,
     PreviewInput,
+    RemoveAllergyInput,
     SaveLimitsInput,
     SearchInput,
     TrackOrderInput,
@@ -61,6 +62,10 @@ def add_to_cart(db: Session, user: User, body: AddToCartInput) -> CartOutput:
 
 def save_limits(db: Session, user: User, body: SaveLimitsInput) -> CartOutput:
     return show_cart(user, carts.set_limits(db, user, **body.model_dump()))
+
+
+def remove_allergy(db: Session, user: User, body: RemoveAllergyInput) -> CartOutput:
+    return show_cart(user, carts.remove_allergies(db, user, body.allergens))
 
 
 def update_cart_item(db: Session, user: User, body: UpdateCartItemInput) -> CartOutput:
@@ -132,6 +137,15 @@ TOOLS = {
         "order as soon as they name it, even when there is nothing to search for yet. Every later "
         "search, cart and preview then respects it.",
     ),
+    "remove_allergy": TwiggyTool(
+        remove_allergy,
+        RemoveAllergyInput,
+        CartOutput,
+        ASK_USER_FIRST,
+        "Stop avoiding an allergy the user named in chat. Call this only when they take it back, "
+        "as in 'I am not lactose intolerant after all'. The cart and every other limit stay. An "
+        "allergy saved in their account can only be changed there.",
+    ),
     "add_to_cart": TwiggyTool(
         add_to_cart,
         AddToCartInput,
@@ -162,7 +176,7 @@ TOOLS = {
         CartOutput,
         ASK_USER_FIRST,
         "Empty the cart and forget the diet and price limit named in chat. Call this only when "
-        "the user asks to start over or takes back something they said. Allergies stay on unless "
+        "the user asks to start over or takes back a diet. Allergies stay on unless "
         "forget_allergies is true. Their saved profile always applies.",
     ),
     "preview_order": TwiggyTool(
