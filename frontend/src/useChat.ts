@@ -1,36 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, callApi, streamChat } from './api'
-import { STATUS_NAMES } from './format'
-import type { Card, Cart, ChatEvent, Message } from './types'
+import type { Cart, ChatEvent, Message } from './types'
 
 const STORAGE_KEY = 'twiggy-chat'
 // The server keeps only this many, so a full chat no longer grows.
 const MOST_SAVED_MESSAGES = 60
-
-function describeCard(card: Card): string {
-  switch (card.type) {
-    case 'question':
-      return card.choices.join(', ')
-    case 'offer':
-      return card.dishes
-        .map((dish, index) => `Number ${index + 1}: ${dish.name}, ${dish.price} rupees.`)
-        .join(' ')
-    case 'preview': {
-      const items = card.cart.items.map((item) => `${item.quantity} ${item.name}`).join(', ')
-      return `${items}, from ${card.cart.restaurant_name}. ${card.question}`
-    }
-    case 'action':
-      return card.question
-    case 'order':
-      return `Status: ${STATUS_NAMES[card.order.status]}.`
-  }
-}
-
-/** The answer as speech, with what the cards show. */
-function readAloud(answer: Message): string {
-  const parts = [answer.text, answer.error, ...answer.cards.map(describeCard)]
-  return parts.filter(Boolean).join(' ').replace(/(?:Rs |₹)([\d,]*\d)/g, '$1 rupees')
-}
 
 function emptyAnswer(): Message {
   return { role: 'assistant', text: '', cards: [], steps: [] }
@@ -93,6 +67,7 @@ export function useChat(
   const [isBusy, setIsBusy] = useState(false)
   const chatId = useRef<string | null>(sessionStorage.getItem(STORAGE_KEY))
   const shown = useRef<Message[]>([])
+  const isSending = useRef(false)
   shown.current = messages
 
   const startNew = useCallback(() => {
@@ -139,13 +114,15 @@ export function useChat(
   )
 
   const send = useCallback(
-    async (text: string): Promise<string> => {
+    async (text: string, askId = findAskId(shown.current)): Promise<Message | null> => {
+      if (isSending.current) return null
+      isSending.current = true
       const before = shown.current
       let answer = emptyAnswer()
       const show = () => setMessages((current) => [...current.slice(0, -1), answer])
       setIsBusy(true)
       setMessages((current) => [...current, { ...emptyAnswer(), role: 'user', text }, answer])
-      const body = { message: text, chat_id: chatId.current, ask_id: findAskId(before) }
+      const body = { message: text, chat_id: chatId.current, ask_id: askId }
       try {
         await streamChat(body, (event) => {
           if (event.type === 'chat') {
@@ -160,17 +137,20 @@ export function useChat(
         if (error instanceof ApiError && error.status === 401) onLoggedOut()
         if (error instanceof ApiError && error.status === 404) startNew()
         const isBroken = !(error instanceof ApiError)
-        if (isBroken && (await recover(before.length))) return ''
+        if (isBroken && (await recover(before.length))) return null
         const lost = 'The connection was lost. Check Past orders before you order again.'
         answer = { ...answer, error: isBroken ? lost : error.message }
         show()
       } finally {
+        isSending.current = false
         setIsBusy(false)
       }
-      return readAloud(answer)
+      return answer
     },
     [onCart, onLoggedOut, recover, startNew],
   )
 
-  return { messages, isBusy, send, startNew }
+  const currentAskId = useCallback(() => findAskId(shown.current), [])
+
+  return { messages, isBusy, chatId, currentAskId, send, startNew }
 }

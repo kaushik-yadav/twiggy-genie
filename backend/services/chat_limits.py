@@ -24,6 +24,11 @@ DEMO_MESSAGES_PER_DAY = 300
 JUDGE_MESSAGES_PER_DAY = 300
 SITE_MESSAGES_PER_DAY = 1000
 SITE_MICRODOLLARS_PER_DAY = 2_000_000
+# Voice has its own money, so it can never use up what typed messages need.
+VOICE_MICRODOLLARS_PER_DAY = 1_000_000
+VOICE_MICRODOLLARS_PER_IP = 300_000
+JUDGE_VOICE_PER_DAY = 600
+VOICE_SPEND_KEY = "voice-spend"
 SPEND_KEY = "genie-spend"
 
 
@@ -32,14 +37,14 @@ def is_judge(user: User) -> bool:
     return user.email == get_settings().judge_email.lower()
 
 
-def personal_limits(user: User, ip: str) -> list[Limit]:
+def personal_limits(user: User, ip: str, use: str = "genie") -> list[Limit]:
     """Keys come from the login and from Vercel, so nothing the browser sends can change them."""
     # Visitors on a shared account are told apart by IP, so one cannot block the others.
     person = f"demo:{ip}" if user.email in DEMO_EMAILS else user.id
     if is_judge(user):
         person = f"judge:{ip}"
-    limits = [Limit(f"genie-user:{person}", count, window) for window, count in PER_PERSON.items()]
-    limits += [Limit(f"genie-ip:{ip}", count, window) for window, count in PER_IP.items()]
+    limits = [Limit(f"{use}-user:{person}", count, window) for window, count in PER_PERSON.items()]
+    limits += [Limit(f"{use}-ip:{ip}", count, window) for window, count in PER_IP.items()]
     return limits
 
 
@@ -69,14 +74,52 @@ def refuse(limit: Limit, message: str) -> None:
 
 def count_message(db: Session, user: User, ip: str) -> None:
     """Count a message before any model runs, and refuse it when a limit is passed."""
-    spending = Limit(SPEND_KEY, SITE_MICRODOLLARS_PER_DAY, DAY)
+    check_spending(db, user)
+    count_use(db, personal_limits(user, ip), shared_limits(user))
+
+
+def count_voice(db: Session, user: User, ip: str, use: str) -> None:
+    """Listening and speaking are counted apart from messages, with the same personal limits."""
+    shared = [Limit("voice-judge", JUDGE_VOICE_PER_DAY, DAY)] if is_judge(user) else []
+    count_use(db, personal_limits(user, ip, use), shared)
+
+
+def voice_budgets(user: User, ip: str) -> list[Limit]:
+    budgets = [Limit(f"{VOICE_SPEND_KEY}:{ip}", VOICE_MICRODOLLARS_PER_IP, DAY)]
+    if not is_judge(user):
+        budgets.append(Limit(VOICE_SPEND_KEY, VOICE_MICRODOLLARS_PER_DAY, DAY))
+    return budgets
+
+
+def reserve_voice_money(db: Session, user: User, ip: str, microdollars: int) -> None:
+    """Taken before the paid call, so requests sent at the same moment cannot all slip through."""
+    budgets = voice_budgets(user, ip)
+    totals = [count_attempt(db, budget.key, DAY, amount=microdollars) for budget in budgets]
+    passed = [budget for budget, total in zip(budgets, totals, strict=True) if total > budget.count]
+    if passed:
+        correct_voice_money(db, user, ip, -microdollars)
+        refuse(passed[0], "Voice is used up for today. You can still type to Genie.")
+
+
+def correct_voice_money(db: Session, user: User, ip: str, difference: int) -> None:
+    """Give back what was not used, or add what was missing."""
+    if difference:
+        for budget in voice_budgets(user, ip):
+            count_attempt(db, budget.key, DAY, amount=difference)
+
+
+def check_spending(db: Session, user: User) -> None:
+    if is_judge(user):
+        return
     try:
-        if not is_judge(user):
-            reject_if_limit_reached(db, SPEND_KEY, SITE_MICRODOLLARS_PER_DAY, DAY)
+        reject_if_limit_reached(db, SPEND_KEY, SITE_MICRODOLLARS_PER_DAY, DAY)
     except TwiggyError:
+        spending = Limit(SPEND_KEY, SITE_MICRODOLLARS_PER_DAY, DAY)
         refuse(spending, "Genie has answered all the messages it can today.")
-    personal = personal_limits(user, ip)
-    passed = count_together(db, personal, shared_limits(user))
+
+
+def count_use(db: Session, personal: list[Limit], shared: list[Limit]) -> None:
+    passed = count_together(db, personal, shared)
     if not passed:
         return
     passed_personal = [limit for limit in passed if limit in personal]

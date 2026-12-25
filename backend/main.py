@@ -5,7 +5,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from starlette.exceptions import HTTPException
 
-from backend.api import accounts, carts, catalogue, chat, evaluation, orders
+from backend.api import accounts, carts, catalogue, chat, evaluation, orders, voice
 from backend.errors import TwiggyError, error_body, invalid_input_body
 from backend.mcp_server import build_mcp_app, mcp_server
 from backend.schemas import ErrorOutput
@@ -66,7 +66,7 @@ def health():
 
 
 ERROR_RESPONSES = {status: {"model": ErrorOutput} for status in (400, 401, 404, 409, 422, 429)}
-for api in (accounts, catalogue, carts, orders, chat, evaluation):
+for api in (accounts, catalogue, carts, orders, chat, voice, evaluation):
     app.include_router(api.router, responses=ERROR_RESPONSES)
 
 
