@@ -295,3 +295,37 @@ def test_a_new_chat_drops_the_diet_and_price_but_no_allergy(sign_up):
     assert cart["applied_diets"] == ["nonveg"]
     assert cart["applied_allergens"] == ["peanut"]
     assert len(cart["items"]) == 1
+
+
+def test_chosen_limits_replace_the_ones_named_in_chat(sign_up):
+    client = sign_up(diet="veg", allergens=["peanut"])
+    client.post("/api/cart/items", json={"dish_id": "D0001", "exclude_allergens": ["soy"]})
+    chosen = {"diet": "jain", "allergens": ["egg"], "max_total": 400}
+    cart = client.put("/api/cart/limits", json=chosen).json()
+    assert cart["applied_diets"] == ["jain", "veg"]
+    assert cart["applied_allergens"] == ["egg", "peanut"]
+    assert cart["max_total"] == 400
+
+
+def test_chosen_limits_never_loosen_the_account(sign_up):
+    client = sign_up(diet="veg", allergens=["peanut"])
+    cart = client.put("/api/cart/limits", json={"diet": "nonveg", "allergens": []}).json()
+    assert cart["applied_allergens"] == ["peanut"]
+    assert error_code(add(client, CHICKEN_DISH)) == "DIET_CONFLICT"
+    assert error_code(add(client, PEANUT_DISH)) == "ALLERGEN_CONFLICT"
+
+
+def test_chosen_limits_stop_an_older_preview(sign_up):
+    client = sign_up()
+    add(client, VEG_DISH)
+    preview = client.post("/api/orders/preview", json={}).json()
+    client.put("/api/cart/limits", json={"allergens": ["sesame"]})
+    body = {"confirmation_id": preview["confirmation_id"]}
+    assert client.post("/api/orders", json=body).status_code == 409
+
+
+@pytest.mark.parametrize(
+    "body", [{"diet": "keto"}, {"max_total": 0}, {"max_total": "NaN"}, {"allergens": ["x" * 41]}]
+)
+def test_wrong_chosen_limits_are_refused(sign_up, body):
+    assert sign_up().put("/api/cart/limits", json=body).status_code == 422

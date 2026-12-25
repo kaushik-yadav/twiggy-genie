@@ -97,6 +97,21 @@ def set_limits(
     return cart
 
 
+def choose_limits(
+    db: Session, user: User, diet: str | None, allergens: list[str], max_total: int | None
+) -> Cart:
+    """Replace everything named in chat with what the user chose. Account limits always stay."""
+    cart = get_cart(db, user, lock=True)
+    cart.extra_diets = [normalise_diet(diet)] if diet else []
+    cart.extra_allergens = sorted(normalise_allergens(allergens))
+    cart.max_total = max_total
+    cart.searched_price = None
+    # A new version makes older previews invalid.
+    cart.version += 1
+    db.commit()
+    return cart
+
+
 def drop_diet(user: User, cart: Cart) -> None:
     """Only a diet named in chat can be dropped here. The one in the account always stays."""
     if not cart.extra_diets and user.diet != "nonveg":

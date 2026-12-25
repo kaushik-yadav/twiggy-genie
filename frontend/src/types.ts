@@ -1,3 +1,5 @@
+import type { Avatar } from './components/Face'
+
 export type Diet = 'veg' | 'jain' | 'eggetarian' | 'nonveg'
 
 export interface Address {
@@ -11,6 +13,7 @@ export interface Profile {
   diet: Diet
   allergens: string[]
   budget: number | null
+  avatar: Avatar
   address: Address
 }
 
@@ -115,7 +118,6 @@ export interface Message {
 export type ChatEvent =
   | { type: 'chat'; chat_id: string }
   | { type: 'text'; text: string }
-  | { type: 'text_reset'; text: string }
   | { type: 'step_start' | 'step_end'; step: Step }
   | { type: 'cart'; cart: Cart }
   | { type: 'card'; card: Card }

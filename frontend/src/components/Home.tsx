@@ -1,12 +1,16 @@
+import { Menu, Receipt } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, callApi } from '../api'
+import { rupees } from '../format'
 import { stopSpeaking } from '../speech'
 import type { Cart, Message, Order, Profile, UsualOrder } from '../types'
 import { useChat } from '../useChat'
 import { useOrder } from '../useOrder'
-import { Account, type Tab } from './Account'
+import { Account, type Section } from './Account'
 import { Chat } from './Chat'
+import { Sidebar } from './Sidebar'
 import { Ticket } from './Ticket'
+import { Button, IconButton } from './ui'
 
 interface Props {
   profile: Profile
@@ -25,35 +29,45 @@ function findLatestOrder(messages: Message[]): Order | null {
 export function Home({ profile, onProfile, onLogOut, onLoggedOut }: Props) {
   const [cart, setCart] = useState<Cart | null>(null)
   const [usual, setUsual] = useState<UsualOrder | null>(null)
-  const [accountTab, setAccountTab] = useState<Tab | null>(null)
+  const [section, setSection] = useState<Section | null>(null)
   const [isCartLost, setIsCartLost] = useState(false)
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false)
+  const [isTicketOpen, setIsTicketOpen] = useState(false)
 
-  const loadCart = useCallback(() => {
-    callApi<Cart>('GET', '/api/cart')
-      .then((latest) => {
-        setCart(latest)
-        setIsCartLost(false)
-      })
-      .catch((error) => {
-        if (error instanceof ApiError && error.status === 401) onLoggedOut()
-        else setIsCartLost(true)
-      })
-  }, [onLoggedOut])
+  const readCart = useCallback(
+    (method: string, path: string) => {
+      callApi<Cart>(method, path)
+        .then((latest) => {
+          setCart(latest)
+          setIsCartLost(false)
+        })
+        .catch((error) => {
+          if (error instanceof ApiError && error.status === 401) onLoggedOut()
+          else setIsCartLost(true)
+        })
+    },
+    [onLoggedOut],
+  )
+  const loadCart = useCallback(() => readCart('GET', '/api/cart'), [readCart])
+  /** A diet or price limit was for the last chat only. Dishes and allergies stay. */
+  const dropOldLimits = useCallback(() => readCart('DELETE', '/api/cart/limits'), [readCart])
+
   const chat = useChat(setCart, loadCart, onLoggedOut)
   const order = useOrder(findLatestOrder(chat.messages))
+  const { chatId } = chat
 
   useEffect(() => {
-    loadCart()
+    if (chatId.current) loadCart()
+    else dropOldLimits()
     // Another tab or an assistant may have changed the cart meanwhile.
     window.addEventListener('focus', loadCart)
     return () => window.removeEventListener('focus', loadCart)
-  }, [loadCart])
+  }, [chatId, loadCart, dropOldLimits])
 
-  /** A diet or price limit was for the last chat only. Dishes and allergies stay. */
   function startNewChat(): void {
     stopSpeaking()
     chat.startNew()
-    callApi<Cart>('DELETE', '/api/cart/limits').then(setCart).catch(loadCart)
+    dropOldLimits()
   }
 
   // Asked again for each new chat, because the last one may have changed the usual order.
@@ -65,43 +79,61 @@ export function Home({ profile, onProfile, onLogOut, onLoggedOut }: Props) {
       .catch(() => undefined)
   }, [isNewChat])
 
+  const count = cart?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0
+  const placedOrder = count === 0 && !isCartLost ? order : null
+  const hasTicket = count > 0 || placedOrder !== null || isCartLost
+
   return (
-    <div className="home">
-      <header className="bar">
-        <p className="brand">Twiggy</p>
-        <button onClick={startNewChat} disabled={chat.isBusy || chat.messages.length === 0}>
-          New chat
-        </button>
-        <button onClick={() => setAccountTab('profile')}>Account</button>
-        <button onClick={onLogOut}>Log out</button>
+    <div className="grid h-dvh grid-rows-[auto_minmax(0,1fr)] lg:grid-cols-[18.5rem_minmax(0,1fr)_auto] lg:grid-rows-1">
+      <header className="flex items-center gap-1 border-b border-line px-2 py-1 lg:hidden">
+        <IconButton label="Preferences and account" onClick={() => setIsSidebarOpen(true)}>
+          <Menu size={20} />
+        </IconButton>
+        <p className="flex-1 text-lg font-bold tracking-tight">Twiggy</p>
+        {hasTicket && (
+          <Button className="!min-h-10 !rounded-full" onClick={() => setIsTicketOpen(true)}>
+            <Receipt size={16} />
+            {placedOrder ? 'Your order' : `${count} in cart, ${rupees(cart?.total ?? 0)}`}
+          </Button>
+        )}
       </header>
-      <Chat
+      <Sidebar
         profile={profile}
-        usual={usual}
-        chat={chat}
         cart={cart}
-        onConnect={() => setAccountTab('connect')}
-      />
-      <Ticket
-        cart={cart}
-        order={order}
-        profile={profile}
-        isNewChat={isNewChat}
         isBusy={chat.isBusy}
-        isLost={isCartLost}
-        onRetry={loadCart}
+        isNewChat={isNewChat}
+        isOpen={isSidebarOpen}
+        onClose={() => setIsSidebarOpen(false)}
+        onNewChat={startNewChat}
+        onAccount={setSection}
+        onLogOut={onLogOut}
+        onProfile={onProfile}
         onCart={setCart}
-        onFailed={loadCart}
-        onReview={() => {
-          stopSpeaking()
-          chat.send('Review my order')
-        }}
       />
-      {accountTab && (
+      <Chat profile={profile} usual={usual} chat={chat} cart={cart} />
+      {hasTicket && (
+        <Ticket
+          cart={cart}
+          order={placedOrder}
+          profile={profile}
+          isBusy={chat.isBusy}
+          isLost={isCartLost}
+          isOpen={isTicketOpen}
+          onClose={() => setIsTicketOpen(false)}
+          onRetry={loadCart}
+          onCart={setCart}
+          onFailed={loadCart}
+          onReview={() => {
+            stopSpeaking()
+            chat.send('Review my order')
+          }}
+        />
+      )}
+      {section && (
         <Account
           profile={profile}
-          firstTab={accountTab}
-          onClose={() => setAccountTab(null)}
+          section={section}
+          onClose={() => setSection(null)}
           onProfile={(changed) => {
             onProfile(changed)
             loadCart()

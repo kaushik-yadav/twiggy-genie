@@ -135,6 +135,10 @@ class AddressInput(StrictInput):
         return self
 
 
+# The faces the web app can draw.
+Avatar = Literal["momo", "samosa", "mango", "idli", "chilli", "chai", "ladoo", "kulfi"]
+
+
 class SignupInput(StrictInput):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
@@ -142,6 +146,7 @@ class SignupInput(StrictInput):
     diet: ProfileDiet
     allergens: Allergens = []
     budget: Budget | None = None
+    avatar: Avatar = "momo"
     address: AddressInput
 
 
@@ -157,6 +162,7 @@ class ProfileUpdate(StrictInput):
     diet: ProfileDiet = None
     allergens: Allergens = None
     budget: Budget | None = None
+    avatar: Avatar = None
     address: AddressInput = None
 
 
@@ -178,6 +184,7 @@ class ProfileOutput(BaseModel):
     diet: Literal["veg", "jain", "eggetarian", "nonveg"]
     allergens: list[str]
     budget: int | None
+    avatar: str
     address: AddressOutput
 
 
@@ -268,6 +275,14 @@ class AddToCartInput(ChatLimits):
     )
 
 
+class ChosenLimits(StrictInput):
+    """Everything this chat adds to the limits saved in the account."""
+
+    diet: ChatDiet | None = None
+    allergens: Allergens = []
+    max_total: whole_number(1, 1_000_000) | None = None
+
+
 class CartItemUpdate(StrictInput):
     quantity: whole_number(0, 50) = Field(description="0 removes the dish")
 
@@ -328,6 +343,9 @@ class ChatInput(StrictInput):
     ask_id: RecordId | None = Field(
         default=None,
         description="From the newest card with a question. Without it, yes does nothing",
+    )
+    keep_limits: bool = Field(
+        default=False, description="A new chat drops the last diet and price limit without this"
     )
 
 

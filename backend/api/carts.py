@@ -1,7 +1,7 @@
 from fastapi import APIRouter
 
 from backend.api.dependencies import Database, Shopper
-from backend.schemas import AddToCartInput, CartItemUpdate, RecordId
+from backend.schemas import AddToCartInput, CartItemUpdate, ChosenLimits, RecordId
 from backend.services import carts
 from backend.views import CartOutput, show_cart
 
@@ -29,6 +29,12 @@ def update_item(dish_id: RecordId, body: CartItemUpdate, user: Shopper, db: Data
 def remove_all_items(user: Shopper, db: Database) -> CartOutput:
     """Unlike clearing the cart, this keeps every diet, allergy and price limit."""
     return show_cart(user, carts.remove_all_dishes(db, user))
+
+
+@router.put("/limits")
+def choose_limits(body: ChosenLimits, user: Shopper, db: Database) -> CartOutput:
+    """The preferences beside the chat. Genie reads them again before every answer."""
+    return show_cart(user, carts.choose_limits(db, user, **body.model_dump()))
 
 
 @router.delete("/limits")

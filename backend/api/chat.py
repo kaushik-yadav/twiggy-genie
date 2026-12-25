@@ -114,7 +114,8 @@ def send_message(
         raise
     if chat is None:
         chat = chats.create_chat(db, user)
-        carts.start_new_chat(db, user)
+        if not body.keep_limits:
+            carts.start_new_chat(db, user)
     chats.save_message(db, chat, body.message)
     context = describe_user(db, user)
     # Hand the connection back now, or a few open streams would use up all of them.

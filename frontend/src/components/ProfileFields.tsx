@@ -1,14 +1,9 @@
+import { ALLERGENS, CITIES, DIETS } from '../food'
 import { allergenName } from '../format'
-import type { Profile } from '../types'
+import { Field, INPUT_LOOK } from './ui'
 
-const CITIES = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune']
-const DIETS = [
-  { value: 'veg', name: 'Vegetarian' },
-  { value: 'jain', name: 'Jain' },
-  { value: 'eggetarian', name: 'Vegetarian and eggs' },
-  { value: 'nonveg', name: 'I eat everything' },
-]
-const ALLERGENS = ['peanut', 'tree_nut', 'dairy', 'gluten', 'soy', 'egg', 'fish', 'shellfish', 'sesame', 'mustard']
+const CHOICE_LOOK =
+  'relative cursor-pointer rounded-full border border-control px-3 py-1 text-[0.95rem] transition first-letter:uppercase hover:border-text has-checked:border-text has-checked:bg-text has-checked:text-page has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-text'
 
 function splitWords(text: string): string[] {
   return text
@@ -28,77 +23,55 @@ export function readProfileForm(form: FormData) {
   }
 }
 
-/** The profile questions, shared by sign-up and the account page. */
-export function ProfileFields({ profile }: { profile?: Profile }) {
-  const saved = profile?.allergens ?? []
-  const others = saved.filter((allergen) => !ALLERGENS.includes(allergen))
+/** The food and delivery questions of sign-up. */
+export function ProfileFields() {
   return (
     <>
-      <label className="field">
-        Name
-        <input name="name" autoComplete="name" maxLength={200} defaultValue={profile?.name} required />
-      </label>
-      <label className="field">
-        Address
-        <input
-          name="line"
-          autoComplete="street-address"
-          maxLength={200}
-          defaultValue={profile?.address.line}
-          required
-        />
-      </label>
-      <label className="field">
-        City
-        <select name="city" defaultValue={profile?.address.city ?? 'Bengaluru'}>
-          {CITIES.map((city) => (
-            <option key={city}>{city}</option>
-          ))}
-        </select>
-      </label>
-      <fieldset>
-        <legend>What do you eat?</legend>
-        {DIETS.map((diet) => (
-          <label key={diet.value} className="choice">
-            <input
-              type="radio"
-              name="diet"
-              value={diet.value}
-              defaultChecked={(profile?.diet ?? 'veg') === diet.value}
-            />
-            <span>{diet.name}</span>
+      <div className="grid grid-cols-[1.4fr_1fr] gap-3">
+        <Field label="Address">
+          <input name="line" className={INPUT_LOOK} autoComplete="street-address" maxLength={200} required />
+        </Field>
+        <Field label="City">
+          <select name="city" className={INPUT_LOOK}>
+            {CITIES.map((city) => (
+              <option key={city}>{city}</option>
+            ))}
+          </select>
+        </Field>
+      </div>
+      <fieldset className="flex flex-wrap gap-1.5">
+        <legend className="mb-1.5 text-[0.95rem] font-medium">What do you eat?</legend>
+        {DIETS.map((diet, position) => (
+          <label key={diet.value} className={CHOICE_LOOK}>
+            <input type="radio" name="diet" className="sr-only" value={diet.value} defaultChecked={position === 0} />
+            {diet.name}
           </label>
         ))}
       </fieldset>
-      <fieldset>
-        <legend>Allergies</legend>
+      <fieldset className="flex flex-wrap gap-1.5">
+        <legend className="mb-1.5 text-[0.95rem] font-medium">Allergies</legend>
         {ALLERGENS.map((allergen) => (
-          <label key={allergen} className="choice">
-            <input
-              type="checkbox"
-              name="allergens"
-              value={allergen}
-              defaultChecked={saved.includes(allergen)}
-            />
-            <span>{allergenName(allergen)}</span>
+          <label key={allergen} className={CHOICE_LOOK}>
+            <input type="checkbox" name="allergens" className="sr-only" value={allergen} />
+            {allergenName(allergen)}
           </label>
         ))}
-        <label className="field">
-          Other allergies, separated by commas
-          <input name="other_allergens" maxLength={200} defaultValue={others.join(', ')} />
-        </label>
       </fieldset>
-      <label className="field">
-        Usual budget for an order, in rupees
-        <input
-          name="budget"
-          type="number"
-          min={1}
-          max={100000}
-          defaultValue={profile?.budget ?? ''}
-          placeholder="Optional"
-        />
-      </label>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Other allergies">
+          <input name="other_allergens" className={INPUT_LOOK} maxLength={200} placeholder="kiwi, corn" />
+        </Field>
+        <Field label="Usual budget">
+          <input
+            name="budget"
+            type="number"
+            className={INPUT_LOOK}
+            min={1}
+            max={100000}
+            placeholder="₹, optional"
+          />
+        </Field>
+      </div>
     </>
   )
 }

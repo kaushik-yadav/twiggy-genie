@@ -1,14 +1,17 @@
-import '@fontsource/baloo-2/600.css'
-import '@fontsource/baloo-2/800.css'
-import '@fontsource/mukta/400.css'
-import '@fontsource/mukta/600.css'
+import '@fontsource-variable/anek-devanagari/wght.css'
+import '@fontsource-variable/anek-latin/standard.css'
+import { MotionConfig } from 'motion/react'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import './styles.css'
+import { applySavedTheme } from './theme'
 
+applySavedTheme()
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <MotionConfig reducedMotion="user">
+      <App />
+    </MotionConfig>
   </StrictMode>,
 )

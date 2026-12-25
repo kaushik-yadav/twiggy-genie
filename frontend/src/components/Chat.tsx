@@ -1,19 +1,21 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { describeLimits, rupees, withRupeeSign } from '../format'
+import { motion } from 'motion/react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { rupees, withRupeeSign } from '../format'
 import { listStarters, nameMealTime } from '../starters'
 import type { Card, Cart, Message, Profile, UsualOrder } from '../types'
 import type { useChat } from '../useChat'
 import { speakAnswer, stopSpeaking } from '../speech'
 import { useVoice } from '../useVoice'
 import { ChatMessage } from './ChatMessage'
-import { VoiceBar } from './VoiceBar'
+import { Composer } from './Composer'
+import { Genie } from './Face'
+import { Button } from './ui'
 
 interface Props {
   profile: Profile
   usual: UsualOrder | null
   chat: ReturnType<typeof useChat>
   cart: Cart | null
-  onConnect: () => void
 }
 
 function describeCard(card: Card): string {
@@ -32,15 +34,14 @@ function announce(message: Message | undefined, isBusy: boolean): string {
   return withRupeeSign(parts.filter(Boolean).join('. '))
 }
 
-export function Chat({ profile, usual, chat, cart, onConnect }: Props) {
+export function Chat({ profile, usual, chat, cart }: Props) {
   const [draft, setDraft] = useState('')
   const list = useRef<HTMLDivElement>(null)
   const isAtEnd = useRef(true)
-  const input = useRef<HTMLInputElement>(null)
+  const input = useRef<HTMLTextAreaElement>(null)
   const askIdAtStart = useRef<string | null>(null)
   const isBusyNow = useRef(false)
   const { messages, isBusy, unsentText, send } = chat
-  const limits = cart ? describeLimits(cart.applied_diets, cart.applied_allergens, cart.max_total) : ''
   isBusyNow.current = isBusy
 
   // It is never sent again by itself, because that could add a dish twice.
@@ -103,8 +104,7 @@ export function Chat({ profile, usual, chat, cart, onConnect }: Props) {
     void send(text)
   }
 
-  function submit(event: FormEvent): void {
-    event.preventDefault()
+  function sendDraft(): void {
     const text = draft.trim()
     if (!text || isBusy) return
     setDraft('')
@@ -115,74 +115,70 @@ export function Chat({ profile, usual, chat, cart, onConnect }: Props) {
     })
   }
 
+  const isOpening = messages.length === 0 && !isBusy
   return (
-    <main className="chat">
+    <main className={`flex min-h-0 min-w-0 flex-col ${isOpening ? 'justify-center' : ''}`}>
       {messages.length > 0 && <h1 className="sr-only">Chat with Genie</h1>}
       <p className="sr-only" role="status">
         {announce(messages.at(-1), isBusy)}
       </p>
-      <div className="messages" ref={list} tabIndex={-1} onScroll={noteScroll}>
-        {messages.length === 0 && isBusy && <p className="thinking">Loading your chat</p>}
-        {messages.length === 0 && !isBusy && (
-          <div className="opening">
-            <h1>What do you feel like, {profile.name.split(' ')[0]}?</h1>
-            <p>Say it your way: a dish, a price, a time. Or start with an idea for {nameMealTime()}.</p>
-            <div className="chips">
-              {listStarters(profile, usual).map((starter) => (
-                <button key={starter} onClick={() => reply(starter)}>
-                  {starter}
-                </button>
-              ))}
+      <div
+        ref={list}
+        tabIndex={-1}
+        className={`overflow-y-auto outline-none ${isOpening ? '' : 'flex-1'}`}
+        onScroll={noteScroll}
+      >
+        <div className="mx-auto grid max-w-3xl gap-7 px-4 py-6">
+          {messages.length === 0 && isBusy && <p className="shimmer w-fit">Loading your chat</p>}
+          {isOpening && (
+            <div className="grid justify-items-center gap-4 text-center">
+              <motion.div
+                initial={{ scale: 0.4, rotate: -20 }}
+                animate={{ scale: 1, rotate: 0 }}
+                transition={{ type: 'spring', stiffness: 220, damping: 13 }}
+              >
+                <Genie className="size-20" />
+              </motion.div>
+              <h1 className="text-[clamp(1.9rem,4.5vw,2.75rem)] leading-tight font-semibold tracking-tight">
+                What do you feel like, {profile.name.split(' ')[0]}?
+              </h1>
+              <p className="text-soft">Say it your way: a dish, a price, a time.</p>
             </div>
-            {limits && <p>Genie keeps to: {limits}</p>}
-            <button className="link" onClick={onConnect}>
-              Order from Claude or Cursor too
-            </button>
-          </div>
-        )}
-        {messages.map((message, position) => (
-          <ChatMessage
-            key={position}
-            message={message}
-            isLatest={position === messages.length - 1}
-            isBusy={isBusy}
-            canReply={voice.stage === 'idle'}
-            cart={cart}
-            onReply={reply}
-          />
-        ))}
-      </div>
-      <form className="composer" onSubmit={submit}>
-        {voice.problem && (
-          <p className="form-error" role="alert">
-            {voice.problem}
-          </p>
-        )}
-        {voice.stage === 'idle' ? (
-          <>
-            <input
-              ref={input}
-              aria-label="Message to Genie"
-              placeholder="Message Genie"
-              value={draft}
-              maxLength={500}
-              autoComplete="off"
-              autoFocus
-              onChange={(event) => setDraft(event.target.value)}
+          )}
+          {messages.map((message, position) => (
+            <ChatMessage
+              key={position}
+              message={message}
+              isLatest={position === messages.length - 1}
+              isBusy={isBusy}
+              isSpeaking={false}
+              canReply={voice.stage === 'idle'}
+              cart={cart}
+              onReply={reply}
             />
-            {voice.isSupported && (
-              <button type="button" disabled={isBusy} onClick={startSpeaking}>
-                Speak
-              </button>
-            )}
-            <button className="primary" disabled={isBusy || !draft.trim()}>
-              Send
-            </button>
-          </>
-        ) : (
-          <VoiceBar voice={voice} />
+          ))}
+        </div>
+      </div>
+      <div className="mx-auto w-full max-w-3xl px-4 pb-4">
+        <Composer
+          draft={draft}
+          isBusy={isBusy}
+          voice={voice}
+          input={input}
+          onDraft={setDraft}
+          onSend={sendDraft}
+          onSpeak={startSpeaking}
+        />
+        {isOpening && (
+          <section aria-label={`Ideas for ${nameMealTime()}`} className="mt-4 flex flex-wrap justify-center gap-2">
+            {listStarters(profile, usual).map((starter) => (
+              <Button key={starter} className="!rounded-full" onClick={() => reply(starter)}>
+                {starter}
+              </Button>
+            ))}
+          </section>
         )}
-      </form>
+      </div>
     </main>
   )
 }

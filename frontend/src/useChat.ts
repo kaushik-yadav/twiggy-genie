@@ -16,8 +16,6 @@ function applyEvent(answer: Message, event: ChatEvent): Message {
   switch (event.type) {
     case 'text':
       return { ...answer, text: answer.text + event.text }
-    case 'text_reset':
-      return { ...answer, text: event.text }
     case 'step_start':
       return { ...answer, steps: [...answer.steps, event.step] }
     case 'step_end':
@@ -144,7 +142,8 @@ export function useChat(
       setIsBusy(true)
       setMessages((current) => [...current, { ...emptyAnswer(), role: 'user', text }, answer])
       sessionStorage.setItem(UNSENT_KEY, text)
-      const body = { message: text, chat_id: chatId.current, ask_id: askId }
+      // The page drops old limits itself, so the ones it shows now were chosen for this chat.
+      const body = { message: text, chat_id: chatId.current, ask_id: askId, keep_limits: true }
       try {
         await streamChat(body, (event) => {
           if (event.type === 'chat') {
