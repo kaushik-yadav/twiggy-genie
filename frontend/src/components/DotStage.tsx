@@ -1,8 +1,15 @@
 import { useEffect, useRef } from 'react'
 import { Swarm } from '../swarm'
 
-/** The moving dots, one for each dish that still fits. A changed burst number throws them apart. */
-export function DotStage({ matching, burst = 0 }: { matching: number; burst?: number }) {
+/** A coloured ring that starts at a place on the screen. */
+export interface Wave {
+  x: number
+  y: number
+  color: string
+}
+
+/** The living background, one dot for each dish. A changed burst number throws them apart. */
+export function DotStage({ wave, burst = 0 }: { wave: Wave | null; burst?: number }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const swarm = useRef<Swarm | null>(null)
 
@@ -11,7 +18,9 @@ export function DotStage({ matching, burst = 0 }: { matching: number; burst?: nu
     return () => swarm.current?.stop()
   }, [])
 
-  useEffect(() => swarm.current?.show(matching), [matching])
+  useEffect(() => {
+    if (wave) swarm.current?.wave(wave.x, wave.y, wave.color)
+  }, [wave])
 
   useEffect(() => {
     if (burst > 0) swarm.current?.burst()

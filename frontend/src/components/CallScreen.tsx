@@ -20,7 +20,7 @@ interface Props {
 }
 
 // Long enough to read why the call is over.
-const CLOSES_AFTER_MS = 3500
+const CLOSES_AFTER_MS = 2000
 
 const MOODS: Record<CallStage, Mood> = {
   starting: 'calm',

@@ -4,12 +4,17 @@ import { FoodArt } from '../components/FoodArt'
 import { Route } from '../components/Route'
 import { Button, Notice } from '../components/ui'
 import { rupees, STATUS_NAMES } from '../format'
-import { useShop } from '../shop'
 import type { Order } from '../types'
 import { isFinished, useOrder } from '../useOrder'
 
 function describeItems(order: Order): string {
   return order.items.map((item) => `${item.quantity} × ${item.name}`).join(', ')
+}
+
+/** Genie checks the dishes and shows the order again before anything is placed. */
+function askAgain(order: Order): string {
+  const dishes = order.items.map((item) => `${item.quantity} ${item.name}`).join(' and ')
+  return `Order ${dishes} from ${order.restaurant_name} again`
 }
 
 function describeDay(moment: string): string {
@@ -53,9 +58,14 @@ function LiveOrder({ order: first }: { order: Order }) {
   )
 }
 
-function PastOrder({ order, position }: { order: Order; position: number }) {
-  const { quick, isBusy } = useShop()
-  const lines = order.items.map((item) => ({ dish_id: item.dish_id, quantity: item.quantity }))
+interface PastProps {
+  order: Order
+  position: number
+  isBusy: boolean
+  onAgain: () => void
+}
+
+function PastOrder({ order, position, isBusy, onAgain }: PastProps) {
   return (
     <motion.li
       className="flex gap-4 border-b border-dashed border-line py-5 last:border-0"
@@ -76,8 +86,8 @@ function PastOrder({ order, position }: { order: Order; position: number }) {
           </p>
           <Button
             className="!min-h-10 !rounded-full"
-            disabled={isBusy || quick.adding.length > 0}
-            onClick={() => void quick.add(lines, order.restaurant_name)}
+            disabled={isBusy}
+            onClick={onAgain}
           >
             <RotateCcw size={16} /> Order again
           </Button>
@@ -90,10 +100,12 @@ function PastOrder({ order, position }: { order: Order; position: number }) {
 interface Props {
   orders: Order[] | null
   error: string
-  onFindFood: () => void
+  isBusy: boolean
+  /** Send Genie a message. */
+  onAsk: (text: string) => void
 }
 
-export function OrdersPage({ orders, error, onFindFood }: Props) {
+export function OrdersPage({ orders, error, isBusy, onAsk }: Props) {
   const live = orders?.filter((order) => !isFinished(order)) ?? []
   const past = orders?.filter(isFinished) ?? []
   return (
@@ -103,18 +115,19 @@ export function OrdersPage({ orders, error, onFindFood }: Props) {
         {error && <Notice isBad>{error}</Notice>}
         {!orders && !error && <p className="shimmer w-fit">Loading your orders</p>}
         {orders?.length === 0 && (
-          <div className="grid justify-items-start gap-4">
-            <p className="text-soft">Nothing here yet. Your first order will show up with its rider.</p>
-            <Button look="solid" className="!rounded-full !px-6" onClick={onFindFood}>
-              Find food
-            </Button>
-          </div>
+          <p className="text-soft">Nothing here yet. Tell Genie what you want, and your order shows up here with its rider.</p>
         )}
         {live.length > 0 && <ul className="grid gap-4">{live.map((order) => <LiveOrder key={order.order_id} order={order} />)}</ul>}
         {past.length > 0 && (
           <ul>
             {past.map((order, position) => (
-              <PastOrder key={order.order_id} order={order} position={position} />
+              <PastOrder
+                key={order.order_id}
+                order={order}
+                position={position}
+                isBusy={isBusy}
+                onAgain={() => onAsk(askAgain(order))}
+              />
             ))}
           </ul>
         )}

@@ -1,5 +1,5 @@
 import { LogOut, MapPin, Moon, Sun } from 'lucide-react'
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { callApi, describeError } from '../api'
 import { Connect } from '../components/Connect'
 import { AvatarPicker, UserFace } from '../components/Face'
@@ -14,8 +14,6 @@ interface Props {
   profile: Profile
   cart: Cart | null
   isBusy: boolean
-  /** Opened from 'Change' beside the list of food. */
-  isFoodFirst: boolean
   onProfile: (profile: Profile) => void
   onCart: (cart: Cart) => void
   onAddress: () => void
@@ -90,13 +88,8 @@ function ProfileForm({ profile, onProfile }: { profile: Profile; onProfile: (pro
 }
 
 /** Everything that belongs to the person: food, address, assistants, and the look of the app. */
-export function AccountPage({ profile, cart, isBusy, isFoodFirst, onProfile, onCart, onAddress, onLogOut }: Props) {
-  const food = useRef<HTMLDivElement>(null)
+export function AccountPage({ profile, cart, isBusy, onProfile, onCart, onAddress, onLogOut }: Props) {
   const [theme, switchTheme] = useTheme()
-
-  useEffect(() => {
-    if (isFoodFirst) food.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })
-  }, [isFoodFirst])
 
   return (
     <div className="h-full overflow-y-auto">
@@ -109,11 +102,9 @@ export function AccountPage({ profile, cart, isBusy, isFoodFirst, onProfile, onC
           </div>
         </header>
         <div className="grid gap-4">
-          <div ref={food} className="scroll-mt-4">
-            <Block title="What you eat">
-              {cart && <Preferences profile={profile} cart={cart} isBusy={isBusy} onProfile={onProfile} onCart={onCart} />}
-            </Block>
-          </div>
+          <Block title="What you eat">
+            {cart && <Preferences profile={profile} cart={cart} isBusy={isBusy} onProfile={onProfile} onCart={onCart} />}
+          </Block>
           <Block title="You">
             <ProfileForm key={profile.email} profile={profile} onProfile={onProfile} />
           </Block>

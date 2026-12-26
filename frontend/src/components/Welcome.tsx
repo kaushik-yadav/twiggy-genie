@@ -3,11 +3,11 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useState } from 'react'
 import { ApiError, callApi } from '../api'
 import { DEMO_PASSWORD, DEMOS } from '../demos'
-import { ALL_DISHES } from '../swarm'
 import { useTheme } from '../theme'
 import type { Profile } from '../types'
 import { AuthForm } from './AuthForm'
-import { DotStage } from './DotStage'
+import { DotStage, type Wave } from './DotStage'
+import { Genie } from './Face'
 import { Onboarding, type Progress } from './Onboarding'
 import { Pitch } from './Pitch'
 import { IconButton, Notice } from './ui'
@@ -17,7 +17,7 @@ export function Welcome({ onLoggedIn }: { onLoggedIn: (profile: Profile) => void
   const [isSending, setIsSending] = useState(false)
   const [chosenDemo, setChosenDemo] = useState('')
   const [progress, setProgress] = useState<Progress | null>(null)
-  const [matching, setMatching] = useState(ALL_DISHES)
+  const [wave, setWave] = useState<Wave | null>(null)
   const [bursts, setBursts] = useState(0)
   const [theme, switchTheme] = useTheme()
 
@@ -42,12 +42,14 @@ export function Welcome({ onLoggedIn }: { onLoggedIn: (profile: Profile) => void
 
   return (
     <main className="grid min-h-dvh lg:h-dvh lg:grid-cols-[7fr_3fr]">
-      <section className="relative isolate flex flex-col justify-between gap-6 overflow-hidden px-[clamp(1.25rem,4.5vw,5rem)] py-[clamp(1.25rem,3.6vh,3rem)]">
+      <section className="relative isolate flex flex-col justify-between gap-[clamp(0.75rem,2.6vh,1.5rem)] overflow-hidden px-[clamp(1.25rem,4.5vw,5rem)] py-[clamp(1.25rem,3.6vh,3rem)]">
         <div className="dot-window absolute inset-0 -z-10">
-          <DotStage matching={matching} burst={bursts} />
+          <DotStage wave={wave} burst={bursts} />
         </div>
         <header className="flex items-center justify-between">
-          <p className="text-2xl font-bold tracking-tight">Twiggy</p>
+          <p className="flex items-center gap-2.5 text-2xl font-bold tracking-tight">
+            <Genie className="size-7" /> Twiggy
+          </p>
           <IconButton
             label={theme === 'dark' ? 'Use the light theme' : 'Use the dark theme'}
             className="bg-page"
@@ -59,15 +61,16 @@ export function Welcome({ onLoggedIn }: { onLoggedIn: (profile: Profile) => void
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={progress ? 'onboarding' : 'pitch'}
+            className="grid min-h-0 grid-cols-[minmax(0,1fr)] lg:flex-1 lg:grid-rows-[minmax(0,1fr)]"
             initial={{ opacity: 0, y: 24 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -24 }}
             transition={{ duration: 0.3 }}
           >
             {progress ? (
-              <Onboarding progress={progress} onMatching={setMatching} />
+              <Onboarding progress={progress} />
             ) : (
-              <Pitch onMatching={setMatching} />
+              <Pitch onSpotlight={setWave} />
             )}
           </motion.div>
         </AnimatePresence>

@@ -206,22 +206,30 @@ export function CartTicket({ cart, quick, profile, isBusy, isLost, onRetry, onRe
   )
 }
 
-/** Beside the chat on a laptop. A phone has the cart as a page of its own. */
-export function Ticket({ order, isLanding, ...cart }: Props) {
+function EmptyTicket() {
   return (
-    <motion.aside
+    <div>
+      <h2 className="text-xl font-semibold">Your cart</h2>
+      <p className="mt-1 text-ink-soft">Empty for now. Tell Genie what you want, and it shows up here.</p>
+    </div>
+  )
+}
+
+/** Always beside the chat on a laptop. A phone has the cart as a page of its own. */
+export function Ticket({ order, isLanding, ...cart }: Props) {
+  const isEmpty = !cart.isLost && cart.cart?.items.length === 0
+  const name = order ? order.order_id : isEmpty ? 'empty' : 'cart'
+  const isReady = cart.cart !== null || cart.isLost
+  return (
+    <aside
       aria-label={order ? 'Your order' : 'Your cart'}
-      className="hidden min-h-0 shrink-0 overflow-hidden border-l border-line lg:block"
-      initial={{ width: 0, opacity: 0 }}
-      animate={{ width: '22rem', opacity: 1 }}
-      exit={{ width: 0, opacity: 0 }}
-      transition={{ duration: 0.32, ease: SMOOTH }}
+      className="w-[22rem] shrink-0 overflow-y-auto border-l border-line p-5 max-lg:hidden"
     >
-      <div className="relative h-full w-[21.9rem] overflow-y-auto p-5">
-        <Paper key={order?.order_id ?? 'cart'} isLanding={isLanding}>
-          {order ? <OrderTicket order={order} /> : <CartTicket {...cart} />}
+      {isReady && (
+        <Paper key={name} isLanding={isLanding}>
+          {order ? <OrderTicket order={order} /> : isEmpty ? <EmptyTicket /> : <CartTicket {...cart} />}
         </Paper>
-      </div>
-    </motion.aside>
+      )}
+    </aside>
   )
 }

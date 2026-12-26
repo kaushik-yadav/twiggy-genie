@@ -18,16 +18,11 @@ import { FoodArt } from './FoodArt'
 import { OrderMoment } from './OrderMoment'
 import { IconButton } from './ui'
 
-/** What a button on another page wants from the chat. */
-export type Wish = 'speak' | 'call'
-
 interface Props {
   profile: Profile
   usual: UsualOrder | null
   chat: ReturnType<typeof useChat>
   cart: Cart | null
-  wish: Wish | null
-  onWishTaken: () => void
   onCart: (cart: Cart) => void
   onNewChat: () => void
   /** Go to the page that follows the order. */
@@ -52,7 +47,7 @@ function announce(message: Message | undefined, isBusy: boolean): string {
 }
 
 export function Chat(props: Props) {
-  const { profile, usual, chat, cart, wish, onWishTaken, onScript } = props
+  const { profile, usual, chat, cart, onScript } = props
   const [draft, setDraft] = useState('')
   const [isCalling, setIsCalling] = useState(false)
   const list = useRef<HTMLDivElement>(null)
@@ -132,15 +127,6 @@ export function Chat(props: Props) {
     setIsCalling(true)
   }
 
-  const startDictation = dictation.start
-  useEffect(() => {
-    if (!wish) return
-    onWishTaken()
-    if (isBusy) return
-    if (wish === 'call') startCall()
-    else void startDictation(draft)
-  }, [wish, onWishTaken, isBusy, startDictation, draft])
-
   // A call has its own screen, which already shows the order.
   useEffect(() => {
     if (isCalling && placedOrder) forgetPlacedOrder()
@@ -196,7 +182,7 @@ export function Chat(props: Props) {
           ))}
         </div>
       </div>
-      <div className={`mx-auto grid w-full max-w-3xl grid-cols-[minmax(0,1fr)] gap-2 px-4 pb-8 lg:pb-4 ${isOpening ? 'mb-auto' : ''}`}>
+      <div className={`mx-auto grid w-full max-w-3xl grid-cols-[minmax(0,1fr)] gap-2 px-4 pb-4 ${isOpening ? 'mb-auto' : ''}`}>
         <ChatLimits profile={profile} cart={cart} isBusy={isBusy} onCart={props.onCart} />
         <Composer
           draft={draft}
