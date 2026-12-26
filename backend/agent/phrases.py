@@ -14,21 +14,19 @@ PHRASES = {
     ),
     "rest_left_out": (
         "I only do food orders, so I left the rest out.",
-        "Main sirf khane ke order karta hoon, isliye baaki chhod diya.",
+        "Baaki chhod diya, yahan sirf khane ka order hota hai.",
     ),
     "kept_to_be_safe": (
         "To be safe, I will keep to this: {limits}. Tell me if that is wrong.",
         "Safety ke liye main yeh dhyan rakhunga: {limits}. Galat ho to bata dijiye.",
     ),
     "ask_a_doctor": (
-        "I cannot judge which food is safe for a health condition, so please ask your doctor.",
-        "Kaunsa khana bimari mein theek hai, yeh main nahi bata sakta. Doctor se poochh lijiye.",
+        "Please ask your doctor which food is safe for a health condition.",
+        "Bimari mein kya khana theek hai, yeh doctor se poochh lijiye.",
     ),
     "only_dish": (
-        "{dish} is the only dish that fits this search. I left out {count} more to keep to: "
-        "{limits}.",
-        "Is search mein sirf {dish} hi fit hota hai. {count} aur chhod di, kyunki yeh dhyan "
-        "rakhna hai: {limits}.",
+        "Only {dish} fits this search with your limits: {limits}.",
+        "Aapki limits ke saath sirf {dish} mila: {limits}.",
     ),
     "too_much_to_add": (
         "With {dish} the total would be {total}, above your limit of {limit}, so I did not add it. "
@@ -43,6 +41,13 @@ PHRASES = {
         "Done! Your order from {restaurant} is placed.",
         "Ho gaya! {restaurant} se aapka order place ho gaya.",
     ),
+    "anything_else": ("Anything else?", "Aur kuch chahiye?"),
+    "bye_after_order": ("Enjoy your food. Bye!", "Mazze se khaiye. Bye!"),
+    "bye_with_cart": (
+        "Nothing is ordered yet, and your cart is still here. Bye!",
+        "Abhi kuch order nahi hua, aur aapka cart yahin hai. Bye!",
+    ),
+    "bye": ("Okay, bye! Come back when you are hungry.", "Theek hai, bye! Bhook lage to aaiyega."),
     "say_yes_clearly": (
         "Just to be sure: say yes, or tap the button, and I will place this order.",
         "Ek baar pakka kar lein: haan boliye ya button dabaiye, tab main order karunga.",
@@ -155,17 +160,20 @@ PHRASES = {
 # The same sentences in Hindi letters, for people who switch to them.
 HINDI_PHRASES = {
     "only_food": "मैं यहाँ सिर्फ़ खाने के ऑर्डर में मदद करता हूँ। क्या खाना चाहेंगे?",
-    "rest_left_out": "मैं सिर्फ़ खाने के ऑर्डर करता हूँ, इसलिए बाकी छोड़ दिया।",
+    "rest_left_out": "बाकी छोड़ दिया, यहाँ सिर्फ़ खाने का ऑर्डर होता है।",
     "kept_to_be_safe": "सुरक्षा के लिए मैं यह ध्यान रखूँगा: {limits}। गलत हो तो बता दीजिए।",
-    "ask_a_doctor": "कौन सा खाना बीमारी में ठीक है, यह मैं नहीं बता सकता। डॉक्टर से पूछ लीजिए।",
+    "ask_a_doctor": "बीमारी में क्या खाना ठीक है, यह डॉक्टर से पूछ लीजिए।",
     "too_much_to_add": "{dish} के साथ कुल {total} हो जाएगा, जो आपकी {limit} की लिमिट से ज़्यादा है, "
     "इसलिए मैंने इसे नहीं जोड़ा। पहले लिमिट बढ़ाइए या कार्ट से कुछ हटाइए।",
-    "only_dish": "इस खोज में सिर्फ {dish} ही ठीक बैठता है। {count} और छोड़ दीं, "
-    "क्योंकि यह ध्यान रखना है: {limits}।",
+    "only_dish": "आपकी लिमिट के साथ सिर्फ़ {dish} मिला: {limits}।",
     "added": "बढ़िया चुनाव।",
     "some_options": "ये कुछ ऑप्शन हैं।",
     "what_to_eat": "क्या खाना चाहेंगे?",
     "order_placed": "हो गया! {restaurant} से आपका ऑर्डर प्लेस हो गया।",
+    "anything_else": "और कुछ चाहिए?",
+    "bye_after_order": "मज़े से खाइए। बाय!",
+    "bye_with_cart": "अभी कुछ ऑर्डर नहीं हुआ, और आपका कार्ट यहीं है। बाय!",
+    "bye": "ठीक है, बाय! भूख लगे तो आइएगा।",
     "say_yes_clearly": "एक बार पक्का कर लें: हाँ बोलिए या बटन दबाइए, तब मैं ऑर्डर करूँगा।",
     "not_sent_again": (
         "ठीक है, मैं दोबारा नहीं भेजूँगा। पहली बार ऑर्डर हुआ या नहीं, यह Past orders में देख लीजिए।"

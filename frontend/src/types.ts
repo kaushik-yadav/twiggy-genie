@@ -129,10 +129,14 @@ export interface Message {
   cards: Card[]
   steps: Step[]
   error?: string
+  // Genie said goodbye, so a call ends after it.
+  isGoodbye?: boolean
 }
 
 export type ChatEvent =
-  | { type: 'chat'; chat_id: string }
+  // Quick means that code answers at once, so nobody has to be told to wait.
+  | { type: 'chat'; chat_id: string; is_quick?: boolean }
+  | { type: 'goodbye' }
   | { type: 'text'; text: string }
   | { type: 'step_start' | 'step_end'; step: Step }
   | { type: 'cart'; cart: Cart }

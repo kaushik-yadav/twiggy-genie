@@ -170,10 +170,15 @@ class TwiggyTools:
         return ToolResult(True, result.structured_content)
 
 
+# The tools only change with a new version of the site, so one list serves every message.
+listed_tools: dict[str, list[Tool]] = {}
+
+
 @asynccontextmanager
 async def connect_tools(url: str, token: str) -> AsyncIterator[TwiggyTools]:
     headers = {"Authorization": f"Bearer {token}"}
     async with httpx2.AsyncClient(headers=headers, timeout=TIMEOUT_SECONDS) as http:
         async with Client(streamable_http_client(url, http_client=http)) as client:
-            listed = await client.list_tools()
-            yield TwiggyTools(client, listed.tools)
+            if url not in listed_tools:
+                listed_tools[url] = (await client.list_tools()).tools
+            yield TwiggyTools(client, listed_tools[url])

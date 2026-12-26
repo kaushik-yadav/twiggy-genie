@@ -19,6 +19,9 @@ interface Props {
   onClose: () => void
 }
 
+// Long enough to read why the call is over.
+const CLOSES_AFTER_MS = 3500
+
 const MOODS: Record<CallStage, Mood> = {
   starting: 'calm',
   listening: 'listening',
@@ -51,6 +54,12 @@ export function CallScreen({ chat, cart, onScript, onClose }: Props) {
   const said = chat.messages.filter((message) => message.role === 'user').at(-1)
   const words = stage === 'listening' ? call.heard : stage === 'thinking' ? (call.heard || said?.text) : answer?.text
   const cards = stage === 'thinking' ? [] : (answer?.cards ?? [])
+
+  useEffect(() => {
+    if (!isOver || !call.isDone) return
+    const timer = setTimeout(() => dialog.current?.close(), CLOSES_AFTER_MS)
+    return () => clearTimeout(timer)
+  }, [isOver, call.isDone])
 
   useEffect(() => {
     dialog.current?.showModal()

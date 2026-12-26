@@ -1,3 +1,8 @@
+import goodbye from './voice/goodbye.mp3'
+import justASecond from './voice/just-a-second.mp3'
+import oneMoment from './voice/one-moment.mp3'
+import oneSecond from './voice/one-second.mp3'
+
 const SAMPLE_RATE = 24000
 // Enough sound in hand that a slow connection does not chop the first words.
 const START_DELAY_SECONDS = 0.25
@@ -47,6 +52,44 @@ function readSamples(left: Uint8Array, chunk: Uint8Array): { samples: Float32Arr
     samples[index] = view.getInt16(index * 2, true) / 32768
   }
   return { samples, left: bytes.slice(count * 2) }
+}
+
+const clips = new Map<string, Promise<AudioBuffer>>()
+
+/** Short sentences in Genie's voice that never change, such as 'Okay, one second'. */
+const CLIPS = { oneSecond, oneMoment, justASecond, goodbye }
+export type Clip = keyof typeof CLIPS
+
+function loadClip(name: Clip, { context }: Player): Promise<AudioBuffer> {
+  const saved = clips.get(name)
+  if (saved) return saved
+  const loading = fetch(CLIPS[name])
+    .then((response) => response.arrayBuffer())
+    .then((bytes) => context.decodeAudioData(bytes))
+  clips.set(name, loading)
+  loading.catch(() => clips.delete(name))
+  return loading
+}
+
+/** Ready before the first answer, so a clip never comes late. */
+export function loadClips(): void {
+  if (!player) return
+  for (const name of Object.keys(CLIPS)) {
+    loadClip(name as Clip, player).catch(() => undefined)
+  }
+}
+
+/** Resolves when the clip is over. A clip that cannot play is left out. */
+export async function playClip(name: Clip, signal: AbortSignal): Promise<void> {
+  if (!player) return
+  const buffer = await loadClip(name, player).catch(() => null)
+  if (!buffer || signal.aborted) return
+  const source = player.context.createBufferSource()
+  source.buffer = buffer
+  source.connect(player.analyser)
+  source.start()
+  signal.addEventListener('abort', () => source.stop())
+  await wait(buffer.duration, signal)
 }
 
 function wait(seconds: number, signal: AbortSignal): Promise<void> {

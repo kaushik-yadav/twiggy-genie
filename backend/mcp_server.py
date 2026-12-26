@@ -55,6 +55,8 @@ If nothing suitable is found, say so and offer an alternative instead of swappin
 
 def find_access(token: str) -> AccessToken | None:
     with SessionLocal() as db:
+        # One read needs no transaction, which saves two trips to the database on every call.
+        db.connection(execution_options={"isolation_level": "AUTOCOMMIT"})
         user = find_user_by_token(db, token.strip(), ("mcp", "genie"))
     if user is None:
         return None

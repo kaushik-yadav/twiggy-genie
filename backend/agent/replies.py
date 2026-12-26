@@ -45,6 +45,32 @@ KEEP_PHRASES = ["keep it", "dont cancel", "dont cancel it", "dont clear it", "do
 KEEP_CART = [*KEEP_PHRASES, "cancel", "cancel it"]
 REFUSE_ORDER = [*CANCEL_PHRASES, "dont order", "dont order it", "do not order", "dont place it"]
 
+BYE_PHRASES = [
+    "bye", "bye bye", "goodbye", "good bye", "see you", "alvida", "hang up", "end the call",
+    "end call", "cut the call", "call cut karo", "call cut kar do", "call kaat do",
+    "call band karo", "call end karo", "call end kar do", "phone rakh do", "phone rakho", "बाय",
+    "बाय बाय", "अलविदा", "कॉल काट दो", "कॉल कट कर दो", "कॉल एंड कर दो", "कॉल बंद करो",
+    "फोन रख दो", "फ़ोन रख दो",
+]  # fmt: skip
+ENOUGH_PHRASES = [
+    "thats all", "that is all", "thats it", "that will be all", "nothing", "nothing else",
+    "nothing more", "no more", "im done", "i am done", "all done", "bas", "bas itna hi",
+    "bas yahi", "itna hi", "kuch nahi", "aur kuch nahi", "aur nahi", "bas ho gaya", "ho gaya",
+    "बस", "बस इतना ही", "बस यही", "इतना ही", "कुछ नहीं", "और कुछ नहीं", "और नहीं", "बस हो गया",
+    "हो गया",
+]  # fmt: skip
+THANKS_PHRASES = [
+    "thanks", "thanks a lot", "thank you", "thank you so much", "thank you very much", "shukriya",
+    "dhanyavaad", "dhanyavad", "थैंक यू", "थैंक्यू", "थैंक यू सो मच", "थैंक्स", "शुक्रिया", "धन्यवाद",
+]  # fmt: skip
+# These end the talk only when an order has just been placed.
+PLEASED_PHRASES = [
+    "great", "perfect", "cool", "nice", "good", "awesome", "accha", "acha", "badhiya",
+    "bahut badhiya", "अच्छा", "बढ़िया", "बहुत बढ़िया", "परफेक्ट", "no", "nope", "nah",
+    "no thanks", "not now", "nahi", "nahin", "nai", "abhi nahi", "नहीं", "नो", "अभी नहीं",
+]  # fmt: skip
+Goodbye = Literal["bye", "enough", "thanks", "pleased"]
+
 # "Cancel it" says no to an order, but yes to cancelling one.
 EXTRA_YES = {
     "place_order": ORDER_PHRASES,
@@ -168,6 +194,28 @@ def is_weak_yes(message: str) -> bool:
     """'Ok' may only mean 'I see', so it is not enough to place an order."""
     words = [word for word in exact_words(message) if word not in POLITE_WORDS]
     return words != ["yeah"] and contains_only(words, WEAK_WITH_OTHERS)
+
+
+def read_goodbye(message: str) -> Goodbye | None:
+    """Decide if a whole message only ends the talk. The model gets everything else."""
+    if has_doubt(message):
+        return None
+    words = [word for word in exact_words(message) if word not in POLITE_WORDS]
+    others = PLEASED_PHRASES + WEAK_YES_PHRASES
+    if not contains_only(words, BYE_PHRASES + ENOUGH_PHRASES + THANKS_PHRASES + others):
+        return None
+    said = " ".join(words)
+    kinds = {"bye": BYE_PHRASES, "enough": ENOUGH_PHRASES, "thanks": THANKS_PHRASES}
+    for kind, phrases in kinds.items():
+        if any(re.search(rf"(?:^| ){re.escape(phrase)}(?: |$)", said) for phrase in phrases):
+            return kind
+    return "pleased"
+
+
+def begins_with_no(message: str) -> bool:
+    """'Nahi, bas itna hi' turns the question down and ends the talk."""
+    words = [word for word in exact_words(message) if word not in POLITE_WORDS]
+    return bool(words) and words[0] in ("no", "nope", "nah", "nahi", "nahin", "nai", "नहीं", "नो")
 
 
 def asks_to_repeat(message: str) -> bool:

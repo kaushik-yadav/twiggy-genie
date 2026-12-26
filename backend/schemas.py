@@ -352,6 +352,7 @@ class ChatInput(StrictInput):
     script: Literal["hinglish", "hindi"] = Field(
         default="hinglish", description="The letters Genie writes Hindi in"
     )
+    is_call: bool = Field(default=False, description="Spoken in a live call, so answers are short")
 
 
 class NoInput(StrictInput):

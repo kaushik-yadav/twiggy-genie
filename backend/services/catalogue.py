@@ -1,4 +1,6 @@
+import math
 import re
+import time
 from collections import Counter
 from dataclasses import dataclass, field
 
@@ -126,7 +128,24 @@ def view_dish(dish: Dish, user: User, limits: FoodLimits) -> DishView:
     return DishView(dish, eta, find_all_blocks(dish, user, limits))
 
 
+# Only for searching. The cart, the preview and the order always read the database again.
+CATALOGUE_SECONDS = 60
+city_dishes: dict[str, tuple[float, list[Dish]]] = {}
+
+
 def load_city_dishes(db: Session, city: str) -> list[Dish]:
+    """Every dish in a city. Kept for a minute, because each search would download them all."""
+    loaded_at, dishes = city_dishes.get(city, (-math.inf, []))
+    if time.monotonic() - loaded_at < CATALOGUE_SECONDS:
+        return dishes
+    # A session of its own, so nothing the request does later can change these dishes.
+    with Session(db.get_bind(), expire_on_commit=False) as own_session:
+        dishes = read_city_dishes(own_session, city)
+    city_dishes[city] = (time.monotonic(), dishes)
+    return dishes
+
+
+def read_city_dishes(db: Session, city: str) -> list[Dish]:
     statement = (
         select(Dish)
         .join(Dish.restaurant)
@@ -139,8 +158,8 @@ def load_city_dishes(db: Session, city: str) -> list[Dish]:
 
 def list_cuisines(db: Session, city: str) -> list[str]:
     """Every cuisine that can be ordered in a city now."""
-    open_here = select(Restaurant.cuisine).where(Restaurant.city == city, Restaurant.is_open)
-    return sorted(set(db.scalars(open_here)))
+    dishes = load_city_dishes(db, city)
+    return sorted({dish.restaurant.cuisine for dish in dishes if dish.restaurant.is_open})
 
 
 def has_all_words(text: str, wanted: list[str]) -> bool:
@@ -336,9 +355,7 @@ def search_restaurants(db: Session, user: User, filters: SearchFilters) -> Searc
         ignored_words=drop_restaurant_names(meaning.ignored, query, matching_dishes),
         unmatched_words=drop_restaurant_names(meaning.unknown_words, query, matching_dishes),
         similar_restaurant_names=similar_names,
-        cuisines_in_city=sorted(
-            {dish.restaurant.cuisine for dish in dishes if dish.restaurant.is_open}
-        ),
+        cuisines_in_city=list_cuisines(db, user.address.city),
     )
 
 

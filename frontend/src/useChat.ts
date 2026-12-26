@@ -26,6 +26,8 @@ function applyEvent(answer: Message, event: ChatEvent): Message {
       }
     case 'card':
       return { ...answer, cards: [...answer.cards, event.card] }
+    case 'goodbye':
+      return { ...answer, isGoodbye: true }
     case 'error':
       return { ...answer, error: event.message }
     default:
@@ -59,11 +61,22 @@ function takeUnsentText(saved: Message[]): string {
   return lastSent?.text === text ? '' : text
 }
 
-/** The order this event has just placed. An order that is only tracked does not count. */
+/** An order that is only tracked does not count. */
+export function hasPlacedOrder(answer: Message): boolean {
+  return answer.steps.some((step) => step.tool === 'place_order' && step.ok) && answer.cards.some((card) => card.type === 'order')
+}
+
+/** The order this event has just placed. */
 function findPlacedOrder(answer: Message, event: ChatEvent): Order | null {
   if (event.type !== 'card' || event.card.type !== 'order') return null
-  const wasPlacedNow = answer.steps.some((step) => step.tool === 'place_order' && step.ok)
-  return wasPlacedNow ? event.card.order : null
+  return hasPlacedOrder(answer) ? event.card.order : null
+}
+
+interface SendOptions {
+  askId?: string | null
+  isCall?: boolean
+  /** The message was taken. Quick means that the answer needs no thinking. */
+  onTaken?: (isQuick: boolean) => void
 }
 
 /** The newest question on this page. The server ignores a yes to any other one. */
@@ -143,23 +156,32 @@ export function useChat(
   )
 
   const send = useCallback(
-    async (text: string, askId = findAskId(shown.current)): Promise<Message | null> => {
+    async (text: string, options: SendOptions = {}): Promise<Message | null> => {
       if (isSending.current) return null
       isSending.current = true
       const before = shown.current
+      const { askId = findAskId(before), isCall = false, onTaken } = options
       let answer = emptyAnswer()
       const show = () => setMessages((current) => [...current.slice(0, -1), answer])
       setIsBusy(true)
       setMessages((current) => [...current, { ...emptyAnswer(), role: 'user', text }, answer])
       sessionStorage.setItem(UNSENT_KEY, text)
       // The page drops old limits itself, so the ones it shows now were chosen for this chat.
-      const body = { message: text, chat_id: chatId.current, ask_id: askId, keep_limits: true, script }
+      const body = {
+        message: text,
+        chat_id: chatId.current,
+        ask_id: askId,
+        keep_limits: true,
+        script,
+        is_call: isCall,
+      }
       try {
         await streamChat(body, (event) => {
           if (event.type === 'chat') {
             chatId.current = event.chat_id
             sessionStorage.setItem(STORAGE_KEY, event.chat_id)
             sessionStorage.removeItem(UNSENT_KEY)
+            onTaken?.(event.is_quick ?? false)
           }
           if (event.type === 'cart') onCart(event.cart)
           answer = applyEvent(answer, event)
