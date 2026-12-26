@@ -53,9 +53,9 @@ PHRASES = {
         "Ek baar pakka kar lein: haan boliye ya button dabaiye, tab main order karunga.",
     ),
     "not_sent_again": (
-        "Okay, I will not send it again. Please check Past orders to see if it went through the "
+        "Okay, I will not send it again. Please check Orders to see if it went through the "
         "first time.",
-        "Theek hai, main dobara nahi bhejunga. Pehli baar order hua ya nahi, yeh Past orders mein "
+        "Theek hai, main dobara nahi bhejunga. Pehli baar order hua ya nahi, yeh Orders mein "
         "dekh lijiye.",
     ),
     "order_unsure": (
@@ -175,9 +175,7 @@ HINDI_PHRASES = {
     "bye_with_cart": "अभी कुछ ऑर्डर नहीं हुआ, और आपका कार्ट यहीं है। बाय!",
     "bye": "ठीक है, बाय! भूख लगे तो आइएगा।",
     "say_yes_clearly": "एक बार पक्का कर लें: हाँ बोलिए या बटन दबाइए, तब मैं ऑर्डर करूँगा।",
-    "not_sent_again": (
-        "ठीक है, मैं दोबारा नहीं भेजूँगा। पहली बार ऑर्डर हुआ या नहीं, यह Past orders में देख लीजिए।"
-    ),
+    "not_sent_again": "ठीक है, मैं दोबारा नहीं भेजूँगा। पहली बार ऑर्डर हुआ या नहीं, यह Orders में देख लीजिए।",
     "order_unsure": (
         "Twiggy ने जवाब नहीं दिया, इसलिए पता नहीं ऑर्डर हुआ या नहीं। फिर से चेक करने "
         "के लिए हाँ बोलिए। ऑर्डर दो बार नहीं होगा।"

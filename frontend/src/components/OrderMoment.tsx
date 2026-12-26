@@ -14,6 +14,7 @@ interface Props {
   order: Order
   name: string
   onDone: () => void
+  onFollow: () => void
 }
 
 /** Each line comes out of the printer after the one above it. */
@@ -67,7 +68,7 @@ function Slip({ order }: { order: Order }) {
 }
 
 /** The moment after "yes": the slip prints, the food sets off, and Genie says thank you. */
-export function OrderMoment({ order, name, onDone }: Props) {
+export function OrderMoment({ order, name, onDone, onFollow }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const done = useRef(onDone)
   done.current = onDone
@@ -118,7 +119,7 @@ export function OrderMoment({ order, name, onDone }: Props) {
         </div>
         <div className="grid gap-2">
           <Slip order={order} />
-          <Button look="solid" className="relative justify-self-center overflow-hidden !rounded-full !px-8" autoFocus onClick={onDone}>
+          <Button look="solid" className="relative justify-self-center overflow-hidden !rounded-full !px-8" autoFocus onClick={onFollow}>
             <motion.span
               aria-hidden="true"
               className="absolute inset-0 origin-left bg-page/25"

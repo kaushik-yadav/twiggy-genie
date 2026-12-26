@@ -9,9 +9,11 @@ import { Button, IconButton, Notice } from './ui'
 interface Props {
   profile: Profile
   onProfile: (profile: Profile) => void
+  onClose: () => void
 }
 
-function AddressDialog({ profile, onProfile, onClose }: Props & { onClose: () => void }) {
+/** Pick a new address on the map or by its name. */
+export function AddressDialog({ profile, onProfile, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [address, setAddress] = useState<Address | null>(null)
   const [error, setError] = useState('')
@@ -67,29 +69,26 @@ function AddressDialog({ profile, onProfile, onClose }: Props & { onClose: () =>
   )
 }
 
-/** Where the food goes, always in view. The shared demo accounts keep their address. */
-export function DeliverTo({ profile, onProfile }: Props) {
-  const [isOpen, setIsOpen] = useState(false)
+/** Where the food goes, at the top of the page. The shared demo accounts keep their address. */
+export function DeliverTo({ profile, onOpen }: { profile: Profile; onOpen: () => void }) {
   const isLocked = isDemo(profile)
   return (
-    <div className="flex min-w-0 px-3 pt-2">
-      <button
-        type="button"
-        className="flex min-h-10 max-w-full min-w-0 items-center gap-2 rounded-full px-3 transition enabled:hover:bg-raised"
-        disabled={isLocked}
-        title={isLocked ? 'Visitors share this demo account, so its address stays.' : undefined}
-        onClick={() => setIsOpen(true)}
-      >
-        <MapPin size={17} className="shrink-0" />
-        <span className="truncate">
-          <span className="text-soft">Delivering to </span>
-          <span className="font-medium">
-            {profile.address.line}, {profile.address.city}
-          </span>
+    <button
+      type="button"
+      className="flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-2xl px-2 text-left transition enabled:hover:bg-raised lg:max-w-sm lg:mr-auto"
+      disabled={isLocked}
+      title={isLocked ? 'Visitors share this demo account, so its address stays.' : undefined}
+      onClick={onOpen}
+    >
+      <MapPin size={24} className="shrink-0" />
+      <span className="min-w-0 leading-tight">
+        <span className="flex items-center gap-1 font-bold">
+          <span className="sr-only">Delivering to </span>
+          {profile.address.city}
+          {isLocked ? <Lock size={14} className="text-soft" /> : <ChevronDown size={17} />}
         </span>
-        {isLocked ? <Lock size={14} className="shrink-0 text-soft" /> : <ChevronDown size={16} className="shrink-0" />}
-      </button>
-      {isOpen && <AddressDialog profile={profile} onProfile={onProfile} onClose={() => setIsOpen(false)} />}
-    </div>
+        <span className="block truncate text-[0.95rem] text-soft">{profile.address.line}</span>
+      </span>
+    </button>
   )
 }

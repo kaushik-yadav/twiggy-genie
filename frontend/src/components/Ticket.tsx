@@ -1,6 +1,6 @@
-import { Minus, Plus, X } from 'lucide-react'
-import { AnimatePresence, motion, useIsPresent } from 'motion/react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Minus, Plus } from 'lucide-react'
+import { AnimatePresence, motion } from 'motion/react'
+import { useRef, useState, type ReactNode } from 'react'
 import { rupees, withRupeeSign } from '../format'
 import type { Cart, CartLine, Order, Profile } from '../types'
 import type { useQuickCart } from '../useQuickCart'
@@ -11,23 +11,24 @@ import { Button } from './ui'
 const MOST_OF_ONE_DISH = 50
 const SMOOTH = [0.2, 0.8, 0.2, 1] as const
 
-interface Props {
+export interface CartProps {
   cart: Cart | null
   quick: ReturnType<typeof useQuickCart>
-  order: Order | null
   profile: Profile
   isBusy: boolean
   isLost: boolean
-  isOpen: boolean
-  /** The big order slip shrinks into this ticket when it closes. */
-  isLanding: boolean
-  onClose: () => void
   onRetry: () => void
   onReview: () => void
 }
 
+interface Props extends CartProps {
+  order: Order | null
+  /** The big order slip shrinks into this ticket when it closes. */
+  isLanding: boolean
+}
+
 /** White in both themes, because it is paper. */
-function Paper({ children, isLanding }: { children: ReactNode; isLanding: boolean }) {
+export function Paper({ children, isLanding = false }: { children: ReactNode; isLanding?: boolean }) {
   return (
     <motion.div
       className="drop-shadow-xl"
@@ -127,7 +128,7 @@ function CartItemLine(props: { item: CartLine; isLocked: boolean; onQuantity: (q
 }
 
 /** The live cart, drawn as a restaurant order ticket. */
-function CartTicket({ cart, quick, profile, isBusy, isLost, onClose, onRetry, onReview }: Props) {
+export function CartTicket({ cart, quick, profile, isBusy, isLost, onRetry, onReview }: CartProps) {
   const heading = useRef<HTMLHeadingElement>(null)
 
   function setQuantity(dishId: string, quantity: number): void {
@@ -137,7 +138,6 @@ function CartTicket({ cart, quick, profile, isBusy, isLost, onClose, onRetry, on
   }
 
   async function review(): Promise<void> {
-    onClose()
     if (await quick.settle()) onReview()
   }
 
@@ -206,47 +206,22 @@ function CartTicket({ cart, quick, profile, isBusy, isLost, onClose, onRetry, on
   )
 }
 
-/** Beside the chat on a laptop. On a phone it opens from the button at the top. */
-export function Ticket(props: Props) {
-  const { order, isOpen, isLanding, onClose } = props
-  const isPresent = useIsPresent()
-  const sheet = useRef<HTMLDialogElement>(null)
-  const name = order ? 'Your order' : 'Your cart'
-  const showContent = (canLand: boolean) => (
-    <Paper key={order?.order_id ?? 'cart'} isLanding={canLand}>
-      {order ? <OrderTicket order={order} /> : <CartTicket {...props} />}
-    </Paper>
-  )
-
-  useEffect(() => {
-    if (isOpen && isPresent) sheet.current?.showModal()
-    else sheet.current?.close()
-  }, [isOpen, isPresent])
-
+/** Beside the chat on a laptop. A phone has the cart as a page of its own. */
+export function Ticket({ order, isLanding, ...cart }: Props) {
   return (
-    <>
-      <motion.aside
-        aria-label={name}
-        className="hidden min-h-0 overflow-hidden border-l border-line bg-page lg:block"
-        initial={{ width: 0, opacity: 0 }}
-        animate={{ width: '22rem', opacity: 1 }}
-        exit={{ width: 0, opacity: 0 }}
-        transition={{ duration: 0.32, ease: SMOOTH }}
-      >
-        <div className="relative h-full w-[21.9rem] overflow-y-auto p-5">{showContent(isLanding)}</div>
-      </motion.aside>
-      <dialog
-        ref={sheet}
-        aria-label={name}
-        className="sheet mx-auto mt-auto mb-0 max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-raised p-4 text-text lg:hidden"
-        onClose={onClose}
-        onClick={(event) => event.target === sheet.current && onClose()}
-      >
-        <Button look="quiet" className="mb-2 w-full" onClick={onClose}>
-          <X size={18} /> Close
-        </Button>
-        {showContent(false)}
-      </dialog>
-    </>
+    <motion.aside
+      aria-label={order ? 'Your order' : 'Your cart'}
+      className="hidden min-h-0 shrink-0 overflow-hidden border-l border-line lg:block"
+      initial={{ width: 0, opacity: 0 }}
+      animate={{ width: '22rem', opacity: 1 }}
+      exit={{ width: 0, opacity: 0 }}
+      transition={{ duration: 0.32, ease: SMOOTH }}
+    >
+      <div className="relative h-full w-[21.9rem] overflow-y-auto p-5">
+        <Paper key={order?.order_id ?? 'cart'} isLanding={isLanding}>
+          {order ? <OrderTicket order={order} /> : <CartTicket {...cart} />}
+        </Paper>
+      </div>
+    </motion.aside>
   )
 }

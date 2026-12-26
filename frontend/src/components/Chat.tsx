@@ -1,5 +1,6 @@
+import { SquarePen } from 'lucide-react'
 import { motion } from 'motion/react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { rupees, withRupeeSign } from '../format'
 import { listStarters, nameMealTime } from '../starters'
 import type { Card, Cart, Message, Profile, UsualOrder } from '../types'
@@ -10,20 +11,29 @@ import { morph } from '../motion'
 import { preparePlayer } from '../speech'
 import { useDictation } from '../useDictation'
 import { CallScreen } from './CallScreen'
+import { ChatLimits } from './ChatLimits'
 import { ChatMessage } from './ChatMessage'
 import { Composer } from './Composer'
 import { Genie } from './Face'
-import { DeliverTo } from './DeliverTo'
 import { FoodArt } from './FoodArt'
 import { OrderMoment } from './OrderMoment'
+import { IconButton } from './ui'
+
+/** What a button on another page wants from the chat. */
+export type Wish = 'speak' | 'call'
 
 interface Props {
   profile: Profile
   usual: UsualOrder | null
   chat: ReturnType<typeof useChat>
   cart: Cart | null
+  wish: Wish | null
+  onWishTaken: () => void
+  onCart: (cart: Cart) => void
+  onNewChat: () => void
+  /** Go to the page that follows the order. */
+  onFollow: () => void
   onScript: (script: Script) => void
-  onProfile: (profile: Profile) => void
 }
 
 function describeCard(card: Card): string {
@@ -42,11 +52,13 @@ function announce(message: Message | undefined, isBusy: boolean): string {
   return withRupeeSign(parts.filter(Boolean).join('. '))
 }
 
-export function Chat({ profile, usual, chat, cart, onScript, onProfile }: Props) {
+export function Chat(props: Props) {
+  const { profile, usual, chat, cart, wish, onWishTaken, onScript } = props
   const [draft, setDraft] = useState('')
   const [isCalling, setIsCalling] = useState(false)
   const list = useRef<HTMLDivElement>(null)
   const isAtEnd = useRef(true)
+  const knownHeight = useRef(0)
   const input = useRef<HTMLTextAreaElement>(null)
   const { messages, isBusy, unsentText, send, placedOrder, forgetPlacedOrder } = chat
   const dictation = useDictation(useWriter(), setDraft)
@@ -61,7 +73,9 @@ export function Chat({ profile, usual, chat, cart, onScript, onProfile }: Props)
 
   const scrollToEnd = useCallback(() => {
     const box = list.current
-    if (!box || !isAtEnd.current) return
+    if (!box) return
+    knownHeight.current = box.scrollHeight
+    if (!isAtEnd.current) return
     box.scrollTop = box.scrollHeight
     // Dishes to choose from are read from the first one, so a long list starts at the top.
     const offer = box.querySelector<HTMLElement>('[data-latest-offer]')
@@ -70,11 +84,11 @@ export function Chat({ profile, usual, chat, cart, onScript, onProfile }: Props)
 
   // A new message always comes into view. While it grows, someone reading above is left alone.
   const { clearProblem } = dictation
-  useEffect(() => {
+  useLayoutEffect(() => {
     isAtEnd.current = true
     clearProblem()
   }, [messages.length, clearProblem])
-  useEffect(scrollToEnd, [messages, scrollToEnd])
+  useLayoutEffect(scrollToEnd, [messages, scrollToEnd])
 
   // A taller message box and the phone keyboard make the list shorter, which would hide the last buttons.
   useEffect(() => {
@@ -95,6 +109,8 @@ export function Chat({ profile, usual, chat, cart, onScript, onProfile }: Props)
 
   function noteScroll(): void {
     const box = list.current!
+    // The answer grew under the page, so nobody has scrolled.
+    if (box.scrollHeight !== knownHeight.current) return
     isAtEnd.current = box.scrollHeight - box.scrollTop - box.clientHeight < 80
   }
 
@@ -122,6 +138,15 @@ export function Chat({ profile, usual, chat, cart, onScript, onProfile }: Props)
     setIsCalling(true)
   }
 
+  const startDictation = dictation.start
+  useEffect(() => {
+    if (!wish) return
+    onWishTaken()
+    if (isBusy) return
+    if (wish === 'call') startCall()
+    else void startDictation(draft)
+  }, [wish, onWishTaken, isBusy, startDictation, draft])
+
   // A call has its own screen, which already shows the order.
   useEffect(() => {
     if (isCalling && placedOrder) forgetPlacedOrder()
@@ -129,9 +154,15 @@ export function Chat({ profile, usual, chat, cart, onScript, onProfile }: Props)
 
   const isOpening = messages.length === 0 && !isBusy
   return (
-    <main className="flex min-h-0 min-w-0 flex-col">
-      <DeliverTo profile={profile} onProfile={onProfile} />
-      {messages.length > 0 && <h1 className="sr-only">Chat with Genie</h1>}
+    <section aria-label="Genie" className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {messages.length > 0 && (
+        <header className="mx-auto flex w-full max-w-3xl items-center gap-2 px-4 pt-2">
+          <h1 className="flex-1 text-xl font-bold tracking-tight">Genie</h1>
+          <IconButton label="New chat" className="-mr-2" disabled={isBusy} onClick={props.onNewChat}>
+            <SquarePen size={19} />
+          </IconButton>
+        </header>
+      )}
       <p className="sr-only" role="status">
         {announce(messages.at(-1), isBusy)}
       </p>
@@ -146,6 +177,7 @@ export function Chat({ profile, usual, chat, cart, onScript, onProfile }: Props)
           {isOpening && (
             <div className="grid justify-items-center gap-4 text-center">
               <motion.div
+                className="[@media(max-height:620px)]:hidden"
                 initial={{ scale: 0.4, rotate: -20 }}
                 animate={{ scale: 1, rotate: 0 }}
                 transition={{ type: 'spring', stiffness: 220, damping: 13 }}
@@ -170,7 +202,8 @@ export function Chat({ profile, usual, chat, cart, onScript, onProfile }: Props)
           ))}
         </div>
       </div>
-      <div className={`mx-auto w-full max-w-3xl px-4 pb-4 ${isOpening ? 'mb-auto' : ''}`}>
+      <div className={`mx-auto grid w-full max-w-3xl grid-cols-[minmax(0,1fr)] gap-2 px-4 pb-8 lg:pb-4 ${isOpening ? 'mb-auto' : ''}`}>
+        <ChatLimits profile={profile} cart={cart} isBusy={isBusy} onCart={props.onCart} />
         <Composer
           draft={draft}
           isBusy={isBusy}
@@ -182,12 +215,12 @@ export function Chat({ profile, usual, chat, cart, onScript, onProfile }: Props)
           onScript={onScript}
         />
         {isOpening && (
-          <section aria-label={`Ideas for ${nameMealTime()}`} className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))]">
+          <section aria-label={`Ideas for ${nameMealTime()}`} className="mt-3 gap-2.5 max-sm:-mx-4 max-sm:flex max-sm:overflow-x-auto max-sm:px-4 max-sm:pt-1 max-sm:[scrollbar-width:none] sm:grid sm:grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))]">
             {listStarters(profile, usual).map(({ text, dish }, position) => (
               <motion.button
                 key={text}
                 type="button"
-                className="group grid content-start gap-2 rounded-3xl border border-line bg-panel p-3.5 text-left leading-snug transition-colors hover:border-text"
+                className="group grid shrink-0 content-start gap-2 max-sm:w-40 rounded-3xl border border-line bg-panel p-3.5 text-left leading-snug transition-colors hover:border-text"
                 initial={{ opacity: 0, y: 24 }}
                 animate={{ opacity: 1, y: 0 }}
                 whileHover={{ y: -4 }}
@@ -207,11 +240,15 @@ export function Chat({ profile, usual, chat, cart, onScript, onProfile }: Props)
           order={placedOrder}
           name={profile.name}
           onDone={() => morph(forgetPlacedOrder)}
+          onFollow={() => {
+            forgetPlacedOrder()
+            props.onFollow()
+          }}
         />
       )}
       {isCalling && (
         <CallScreen chat={chat} cart={cart} onScript={onScript} onClose={() => setIsCalling(false)} />
       )}
-    </main>
+    </section>
   )
 }

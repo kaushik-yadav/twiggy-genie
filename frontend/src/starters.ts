@@ -34,6 +34,13 @@ function mealIdeas(hour: number): Starter[] {
   ]
 }
 
+export function nameDayPart(): 'morning' | 'afternoon' | 'evening' | 'night' {
+  const hour = new Date().getHours()
+  if (hour < 5 || hour >= 21) return 'night'
+  if (hour < 12) return 'morning'
+  return hour < 17 ? 'afternoon' : 'evening'
+}
+
 /** Names the part of the day the ideas below are for. */
 export function nameMealTime(): string {
   const hour = new Date().getHours()

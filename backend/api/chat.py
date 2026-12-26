@@ -90,7 +90,7 @@ async def answer(chat: Chat, body: ChatInput, events: asyncio.Queue) -> None:
         if turn is None:
             # This message was never read, so the next yes must not answer an older question.
             chat.pending = None
-        text = "I could not finish that. If you had said yes to an order, check Past orders first."
+        text = "I could not finish that. If you had said yes to an order, check Orders first."
         await events.put({"type": "error", "message": text})
     try:
         await run_sync(save_turn, chat, turn.usage.cost_microdollars if turn else 0)

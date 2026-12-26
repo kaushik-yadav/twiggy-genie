@@ -140,7 +140,6 @@
 
 /* Dialogs that move both when they open and when they close. */
 .sheet,
-.drawer,
 .pop {
   --hidden-place: translateY(100%);
   transform: var(--hidden-place);
@@ -178,10 +177,6 @@
   }
 }
 
-.drawer {
-  --hidden-place: translateX(-100%);
-}
-
 .pop {
   --hidden-place: translateY(24px) scale(0.96);
   opacity: 0;
@@ -191,6 +186,62 @@
       opacity: 0;
     }
   }
+}
+
+/* A page comes in from the side of its tab, each time it is shown. */
+.page-from-right,
+.page-from-left {
+  --side: 36px;
+  animation: page-slide 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+.page-from-left {
+  --side: -36px;
+}
+
+@keyframes page-slide {
+  from {
+    opacity: 0;
+    transform: translateX(var(--side));
+  }
+}
+
+/* Dishes ride past on a kitchen belt, and wait while someone looks at them. */
+.belt-track {
+  animation: belt linear infinite;
+}
+
+.belt:hover .belt-track,
+.belt:focus-within .belt-track {
+  animation-play-state: paused;
+}
+
+.belt-floor {
+  background: repeating-linear-gradient(90deg, #1b1b1b 0 26px, #333 26px 30px);
+  animation: belt-floor 1s linear infinite;
+}
+
+.belt:hover .belt-floor,
+.belt:focus-within .belt-floor {
+  animation-play-state: paused;
+}
+
+@keyframes belt {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes belt-floor {
+  to {
+    background-position: -30px 0;
+  }
+}
+
+.skeleton {
+  display: block;
+  background: linear-gradient(100deg, var(--raised) 40%, var(--line) 50%, var(--raised) 60%) 0 0 / 240% 100%;
+  animation: shimmer 1.4s linear infinite;
 }
 
 /* The dots fade out behind the words and stay bright beside them. */
@@ -313,6 +364,10 @@
   ::after {
     animation: none !important;
     transition: none !important;
+  }
+
+  .belt {
+    overflow-x: auto;
   }
 
   .shimmer {

@@ -53,7 +53,7 @@ export function Composer({ draft, isBusy, dictation, input, onDraft, onSend, onC
   }
 
   return (
-    <form className="grid gap-2" onSubmit={submit}>
+    <form className="grid grid-cols-[minmax(0,1fr)] gap-2" onSubmit={submit}>
       {problem && <Notice isBad>{problem}</Notice>}
       <div
         className={`rounded-[1.75rem] border bg-panel p-1.5 transition focus-within:border-text ${isSpeaking ? 'border-text' : 'border-control'}`}
@@ -69,7 +69,7 @@ export function Composer({ draft, isBusy, dictation, input, onDraft, onSend, onC
             autoComplete="off"
             autoFocus
             readOnly={isTextFixed}
-            className="max-h-40 min-h-11 flex-1 resize-none bg-transparent px-4 py-2.5 outline-none placeholder:text-soft"
+            className="max-h-40 min-h-11 min-w-0 flex-1 resize-none bg-transparent px-4 py-2.5 placeholder:whitespace-nowrap max-sm:pr-0 outline-none placeholder:text-soft"
             onChange={(event) => onDraft(event.target.value)}
             onKeyDown={sendOnEnter}
           />
