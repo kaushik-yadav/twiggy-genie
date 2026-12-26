@@ -41,6 +41,22 @@ def is_restaurant_name(choice: str) -> bool:
     return choice.strip().lower() in load_restaurant_names()
 
 
+def find_restaurants(message: str) -> list[str]:
+    """The restaurants a message names in full, in small letters."""
+    text = " ".join(message.lower().split())
+    names = re.findall(r"(?=\b(\w+ \w+ \d+)\b)", text)
+    return [name for name in names if name in load_restaurant_names()]
+
+
+def find_missing_words(message: str, *found: str) -> set[str]:
+    """Menu words of a message that no found text has, such as 'egg' for a plain fried rice."""
+    text = " ".join(message.lower().split())
+    for name in find_restaurants(message):
+        text = text.replace(name, " ")
+    known = {word for part in found for word in split_words(part)}
+    return (set(split_words(text)) & load_menu_words()) - known
+
+
 def is_on_menu(choice: str) -> bool:
     known = load_menu_words() | CHOICE_WORDS
     return all(word in known or word.isdigit() for word in split_words(choice))

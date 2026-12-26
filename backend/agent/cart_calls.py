@@ -1,4 +1,5 @@
 from backend.agent import cards
+from backend.agent.dish_wishes import is_same_dish
 from backend.agent.menu_words import list_amounts
 from backend.agent.offers import Offers
 from backend.agent.replies import asks_to_remove, wants_another, wants_ideas
@@ -33,6 +34,15 @@ class CartCalls(Offers):
             )
             message += "dish, so call offer_dishes and let them choose."
             return await self.refuse_add("NOT_ASKED_FOR", message, arguments)
+        if self.is_from_elsewhere(dish):
+            named = " or ".join(self.find_named_restaurants())
+            message = f"They want it from {named}. Search with that restaurant's name, or read "
+            message += "its menu. If it is not there, say so and call offer_dishes."
+            return await self.refuse_add("OTHER_RESTAURANT", message, arguments)
+        if self.spice_limit is not None and dish:
+            if is_same_dish(self.message, dish, self.items_before):
+                message = "They want a different dish, and this is the same one. Pick another."
+                return await self.refuse_add("SAME_DISH", message, arguments)
         if self.is_too_spicy(dish):
             return await self.refuse_add("TOO_SPICY", self.explain_spice(), arguments)
         if any(item["dish_id"] == dish_id for item in self.cart["items"]):

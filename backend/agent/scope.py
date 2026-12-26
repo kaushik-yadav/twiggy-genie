@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 
 from backend.agent.llm import Message, ModelReply, ModelRequest, ask_model, drop_broken_characters
-from backend.agent.menu_words import list_amounts
+from backend.agent.menu_words import find_restaurants, list_amounts
 from backend.services.allergens import WORDS_BY_ALLERGEN, normalise_allergens
 from backend.services.search_words import DIET_WORDS
 from backend.services.words import split_words
@@ -86,6 +86,20 @@ def cut_out(message: str, food: list[str]) -> str:
     return rest
 
 
+def keep_restaurants(food: str, left_out: str) -> tuple[str, str]:
+    """'From Chaat Hub 1' belongs to the dish beside it, even when the check left it out."""
+    if not food:
+        return food, left_out
+    for name in find_restaurants(left_out):
+        food += f" from {name.title()}"
+        left_out = re.sub(re.escape(name), " ", left_out, flags=re.IGNORECASE)
+    return food, left_out
+
+
+# Small words the check may leave out around a dish.
+JOINING_WORDS = set(
+    "from at in the a an se wala wali please and one two three four five ek do teen char".split()
+)
 # Kept simple on purpose: a limit too many can be taken back, a missed one can hurt someone.
 STRICTEST_DIETS = ["jain", "vegan", "veg", "eggetarian"]
 PRICE_WORDS = re.compile(
@@ -138,4 +152,7 @@ async def find_food_part(
     if is_sorted and not read_parts(arguments, "other_parts"):
         return Scope(message, cost)
     food = read_parts(arguments, "food_parts")
-    return Scope(keep_exact_quotes(message, food), cost, cut_out(message, food))
+    text, left_out = keep_restaurants(keep_exact_quotes(message, food), cut_out(message, food))
+    if text and set(split_words(left_out)) <= JOINING_WORDS:
+        return Scope(message, cost)
+    return Scope(text, cost, left_out)

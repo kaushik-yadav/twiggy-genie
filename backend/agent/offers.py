@@ -43,6 +43,11 @@ class Offers(Turn):
         dishes = cards.drop_other_sizes([self.found.dishes[dish_id] for dish_id in wanted])
         if any(map(self.is_too_spicy, dishes)):
             return failed("TOO_SPICY", self.explain_spice())
+        if self.skipped_own_restaurant(dishes):
+            message = f"Their dish is from {self.cart['restaurant_name']}, and you have not read "
+            message += f"its menu. Call get_menu with {self.cart['restaurant_id']} first. Only "
+            message += "offer dishes from elsewhere if nothing there fits."
+            return failed("READ_THAT_MENU", message)
         portions = read_count(arguments.get("portions"))
         too_expensive = [dish["name"] for dish in dishes if self.is_too_expensive(dish, portions)]
         if too_expensive:
@@ -71,6 +76,15 @@ class Offers(Turn):
         await self.say(one_restaurant)
         await self.show(cards.offer_card(shown, safety, portions))
         return ToolResult(True, {})
+
+    def skipped_own_restaurant(self, dishes: list[dict]) -> bool:
+        """A milder dish from the same restaurant can be swapped in without losing the cart."""
+        if self.spice_limit is None or not self.cart["items"]:
+            return False
+        is_all_elsewhere = all(
+            dish["restaurant_name"] != self.cart["restaurant_name"] for dish in dishes
+        )
+        return is_all_elsewhere and self.cart["restaurant_id"] not in self.found.menus_read
 
     def vary_dishes(self, dishes: list[dict], portions: int) -> list[dict]:
         """Replace a second size of the same dish with another dish from the same search."""

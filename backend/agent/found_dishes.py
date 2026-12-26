@@ -19,6 +19,7 @@ class FoundDishes:
         self.substitute_restaurants: set[str] = set()
         # Restaurants with a name close to the one that was not found.
         self.similar_names: list[str] = []
+        self.menus_read: set[str] = set()
 
     def remember(self, name: str, arguments: dict, result: ToolResult, message: str) -> None:
         self.forget_dishes_after_new_limits(arguments)
@@ -47,6 +48,7 @@ class FoundDishes:
                 self.add_substitutes(entry["top_dishes"])
 
     def remember_menu(self, body: dict) -> None:
+        self.menus_read.add(body["restaurant"]["restaurant_id"])
         if body["restaurant"]["restaurant_id"] in self.substitute_restaurants:
             self.add_substitutes(body["dishes"])
 

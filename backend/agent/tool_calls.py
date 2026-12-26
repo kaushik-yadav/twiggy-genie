@@ -4,8 +4,8 @@ from backend.agent import cards
 from backend.agent.cart_calls import CartCalls
 from backend.agent.guard import is_other_script
 from backend.agent.llm import ToolCall
-from backend.agent.menu_words import is_from_name, only_names_veg_dishes
-from backend.agent.replies import asks_to_remove, wants_another, wants_ideas
+from backend.agent.menu_words import find_missing_words, is_from_name, only_names_veg_dishes
+from backend.agent.replies import asks_to_remove, is_vague, wants_another, wants_ideas
 from backend.agent.tools import PLACE_ORDER, ToolResult, failed
 from backend.agent.turn import MAX_TOOL_CALLS, is_amount, read_count
 from backend.services.allergens import (
@@ -123,6 +123,9 @@ class ToolCalls(CartCalls):
         if arguments.get("max_price") is None and order_limit is not None:
             # The search only knows a price per dish, and one dish cannot cost more than the order.
             arguments["max_price"] = order_limit
+        if self.can_ask and not arguments.get("query") and is_vague(self.message):
+            message = "Their message has nothing to search on. Call ask_user."
+            return failed("NOTHING_TO_SEARCH", message)
         result = await self.use_tool("search_restaurants", arguments)
         if not self.is_call or not result.ok or self.found.not_found:
             return result
@@ -131,9 +134,16 @@ class ToolCalls(CartCalls):
             dish_ids = [dish["dish_id"] for dish in best[:3]]
             await self.offer_dishes({"dish_ids": dish_ids, "portions": portions})
         wanted = find_wanted_dishes(best, arguments)
+        wanted = [dish for dish in wanted if self.is_as_named(dish, arguments)]
         if then == "order" and wanted and not self.cart["items"]:
             return await self.order_best(wanted[0], portions, result)
         return result
+
+    def is_as_named(self, dish: dict, arguments: dict) -> bool:
+        """Code only adds a dish by itself when nothing they named is missing from it."""
+        cuisine = str(arguments.get("cuisine") or "")
+        missing = find_missing_words(self.message, dish["name"], cuisine) - {"veg"}
+        return not missing and not self.is_from_elsewhere(dish)
 
     def keep_it_milder(self, arguments: dict) -> None:
         if self.spice_limit is None:
