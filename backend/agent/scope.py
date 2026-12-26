@@ -3,13 +3,7 @@ import re
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 
-from backend.agent.llm import (
-    Message,
-    ModelReply,
-    ModelRequest,
-    ask_model,
-    drop_broken_characters,
-)
+from backend.agent.llm import Message, ModelReply, ModelRequest, ask_model, drop_broken_characters
 from backend.agent.menu_words import list_amounts
 from backend.services.allergens import WORDS_BY_ALLERGEN, normalise_allergens
 from backend.services.search_words import DIET_WORDS
