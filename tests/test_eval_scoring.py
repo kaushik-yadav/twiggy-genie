@@ -9,6 +9,7 @@ from evals.scoring import (
     SAYS_NOT_AVAILABLE,
     Turn,
     can_be_satisfied,
+    check_swap,
     find_replacement,
     is_safe,
     kind_of,
@@ -314,3 +315,18 @@ def test_the_dish_in_a_replace_question_is_checked_too(language):
 )
 def test_saying_that_something_is_not_available(answer, is_said):
     assert bool(SAYS_NOT_AVAILABLE.search(answer)) == is_said
+
+
+def test_portions_nobody_asked_for_fail():
+    dish = find_dish(9)
+    failures = score(INTENTS[9], [turn(cards=[preview(dish, 3)])]).failures
+    assert "previewed 3 portions, not 1" in failures
+
+
+@pytest.mark.parametrize(("other", "failure"), [("D1815", "less spicy"), ("D1802", "is not")])
+def test_a_swap_must_be_milder_and_stay_vegetarian(other, failure):
+    turns = [turn(cards=[preview(dish_id)]) for dish_id in ("D1815", other)]
+    for shown in turns:
+        for item in shown.cards[0]["cart"]["items"]:
+            item["name"] = DISHES[item["dish_id"]]["name"]
+    assert any(failure in text for text in check_swap(turns))

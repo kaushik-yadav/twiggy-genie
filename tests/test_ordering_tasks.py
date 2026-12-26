@@ -424,3 +424,10 @@ async def test_allergens_sent_as_text_still_count(open_user, sent):
         found = await user.call("search_restaurants", exclude_allergens=sent)
         expected = ["peanut", "soy"] if "soy" in sent else ["peanut"]
         assert found["applied_limits"]["allergens"] == expected
+
+
+async def test_a_misspelled_allergy_is_taken_back_whole(open_user):
+    async with open_user(city="Bengaluru") as user:
+        await user.call("save_limits", exclude_allergens=["pinuts"])
+        cart = await user.call("remove_allergy", allergens=["peanut"])
+        assert cart["applied_allergens"] == []

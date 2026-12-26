@@ -9,7 +9,7 @@ from backend.errors import TwiggyError
 from backend.geo import travel_minutes
 from backend.models import Cart, CartItem, Confirmation, Dish, Restaurant, User
 from backend.services.accounts import DEMO_EMAILS
-from backend.services.allergens import normalise_allergens, read_taken_back
+from backend.services.allergens import normalise_allergens, read_taken_back, read_typo
 from backend.services.catalogue import (
     DishView,
     SearchFilters,
@@ -395,6 +395,8 @@ def remove_allergies(db: Session, user: User, allergens: list[str]) -> Cart:
     if not named & set(cart.extra_allergens):
         message = f"This is not avoided in this chat. Avoided now: {cart.extra_allergens}."
         raise TwiggyError("NOT_AVOIDED", message, 404)
+    # 'pinuts' goes together with the peanut it was read as.
+    named |= {name for name in cart.extra_allergens if set(read_typo(name)) & named}
     cart.extra_allergens = [name for name in cart.extra_allergens if name not in named]
     # A new version makes older previews invalid.
     cart.version += 1

@@ -25,6 +25,7 @@ from backend.services.search_words import (
     names_restaurant,
     read_query,
 )
+from backend.services.unwanted import drop_harmless_negatives, keep_foods, leave_out_restaurants
 from backend.services.words import split_words
 
 # Words about how many people or portions. They are never part of a dish name.
@@ -320,10 +321,14 @@ def search_restaurants(db: Session, user: User, filters: SearchFilters) -> Searc
     matching_dishes, meaning = dishes, QueryMeaning()
     query = filters.query or ""
     if query.strip():
+        query, dishes = leave_out_restaurants(drop_harmless_negatives(query), dishes)
+        matching_dishes = dishes
+    if query.strip():
         meaning = read_query(tidy_query(query), vocabulary)
         matching_dishes = match_query(dishes, query, meaning)
     avoided = normalise_allergens(meaning.avoid)
     avoided += find_missed_allergies(tidy_query(query), avoided, meaning.menu_words)
+    avoided = keep_foods(avoided)
 
     diets = meaning.diets + ([filters.diet] if filters.diet else [])
     allergens = avoided + filters.exclude_allergens

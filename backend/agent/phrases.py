@@ -37,8 +37,20 @@ PHRASES = {
     ),
     "added": ("Good choice.", "Badhiya choice."),
     "some_options": ("Here are some options.", "Yeh kuch options hain."),
+    "close_options": (
+        "I couldn't find exactly that for you, but these come close.",
+        "Bilkul wahi aapke liye nahi mila, par yeh kareeb hain.",
+    ),
     "good_match": ("This one looks good.", "Yeh wala badhiya rahega."),
     "which_one": ("Which one?", "Kaunsa wala?"),
+    "which_one_or_none": (
+        "Tap the one you want or say its name. If you want none of them, say no.",
+        "Jo chahiye use tap kijiye ya uska naam boliye. Koi nahi chahiye to nahi boliye.",
+    ),
+    "total_went_up": (
+        "The total goes up from {old} to {new}.",
+        "Total {old} se badhkar {new} ho jayega.",
+    ),
     "one_restaurant": (
         "One order comes from one restaurant, so a dish from another one replaces your cart from "
         "{old}. I will ask you first.",
@@ -191,8 +203,11 @@ HINDI_PHRASES = {
     "only_dish": "आपकी लिमिट के साथ सिर्फ़ {dish} मिला: {limits}।",
     "added": "बढ़िया चुनाव।",
     "some_options": "ये कुछ ऑप्शन हैं।",
+    "close_options": "बिल्कुल वही आपके लिए नहीं मिला, पर ये उसके करीब हैं।",
     "good_match": "यह वाला बढ़िया रहेगा।",
     "which_one": "कौन सा वाला?",
+    "which_one_or_none": "जो चाहिए उसे टैप कीजिए या उसका नाम बोलिए। कोई नहीं चाहिए तो नहीं बोलिए।",
+    "total_went_up": "टोटल {old} से बढ़कर {new} हो जाएगा।",
     "one_restaurant": "एक ऑर्डर एक ही रेस्टोरेंट से होता है, इसलिए दूसरे रेस्टोरेंट की डिश आपके "
     "{old} वाले कार्ट की जगह आएगी। पहले मैं आपसे पूछूँगा।",
     "only_elsewhere": "{dish} {old} में नहीं है, और एक ऑर्डर एक ही रेस्टोरेंट से होता है। कार्ट "
@@ -258,12 +273,23 @@ RECORDED = [
     "none_of_those", "no_to_place_order", "no_to_cancel_order", "no_to_clear_cart",
     "no_to_remove_allergy", "no_to_add_to_cart",
 ]  # fmt: skip
+# Clear enough on their own. Words that English has too are in the next list.
 HINGLISH_WORDS = {
     "aaj", "aap", "abhi", "accha", "aur", "badal", "batao", "bhai", "bhi", "chahiye", "dena",
     "dikhao", "dusra", "ek", "haan", "hai", "hain", "hoon", "hun", "kahan", "kar", "kardo",
     "karo", "kaunsa", "khana", "khaana", "kitna", "kitne", "kuch", "kya", "liye", "mangwa",
     "mangwao", "mein", "meetha", "mera", "meri", "mere", "mujhe", "nahi", "nahin", "pehla",
     "phir", "sirf", "theek", "thik", "teekha", "tikha", "wala", "wale", "wali", "yaar", "yeh",
+    "achha", "bas", "chalega", "dikha", "dijiye", "dono", "dedo", "gaya", "hata", "hatao",
+    "hoga", "isko", "iska", "iski", "itna", "kam", "karna", "kijiye", "kitni", "koi",
+    "lao", "manga", "mangao", "milega", "paisa", "rehne", "rakho", "sab", "sasta",
+    "sasti", "saste", "thoda", "thodi", "usko", "uska", "uski", "woh", "zyada", "zyaada", "chalo",
+}  # fmt: skip
+# Hinglish only beside a clear word, as in 'paneer hata do'.
+SHARED_WORDS = {"do", "hi", "se", "ko", "ka", "ki", "ke", "toh", "par", "na", "ho", "le"}
+ENGLISH_WORDS = {
+    "a", "an", "and", "are", "can", "for", "i", "in", "is", "it", "my", "of", "please", "that",
+    "the", "this", "want", "what", "with", "you", "add", "from", "make", "not", "some",
 }  # fmt: skip
 
 
@@ -272,9 +298,14 @@ def is_hinglish(messages: list[str]) -> bool:
     for message in reversed(messages):
         words = split_words(message.lower())
         has_hindi_letters = re.search(r"[\u0900-\u097f]", message)
-        if has_hindi_letters or len(HINGLISH_WORDS & set(words)) >= 2:
+        clear = HINGLISH_WORDS & set(words)
+        shared = SHARED_WORDS & set(words) if clear else set()
+        if has_hindi_letters or len(clear | shared) >= 2:
             return True
-        if len(words) >= 3:
+        # 'Order cancel karo' has one, and nothing that only English has.
+        if clear and not ENGLISH_WORDS & set(words):
+            return True
+        if len(words) >= 3 and not clear:
             return False
     return False
 

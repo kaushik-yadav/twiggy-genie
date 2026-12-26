@@ -1,5 +1,6 @@
 import re
 
+from backend.agent.menu_words import list_dish_names, load_food_words
 from backend.agent.phrases import split_sentences
 from backend.agent.replies import asks_to_remove
 from backend.services.words import split_words
@@ -23,6 +24,31 @@ SAYS_MILDER = re.compile(
 SAYS_THERE_IS_NONE = re.compile(r"\b(?:no|not|nahi|nahin)\b|n['’]t\b|नहीं")
 
 WANTS_OTHER_DISH = re.compile(r"\b(?:something|another|other|different|kuch|koi)\b|कुछ|कोई|दूसर")
+# They do not replace a main dish, although they are always milder.
+SIDES_AND_SWEETS = {
+    "Jeera Rice", "Gulab Jamun", "Rasmalai", "Fruit Custard", "Chocolate Brownie", "Peanut Chikki"
+}  # fmt: skip
+ASKS_TO_SWAP = re.compile(r"\b(?:swap|replace|instead|badal\w*|badle|jagah)\b|बदल|जगह")
+# 'Remove it, I want biryani' names the next dish, not the one to remove.
+WANTS_SOMETHING_NEW = re.compile(
+    r"\b(?:it|this|that|these|them|isko|ise|inko|usko|yeh|want|chahiye|mangwa\w*|instead|add|give|"
+    r"get|order|all|everything|sab|badal\w*|jagah)\b|इसे|इसको|चाहिए|सब"
+)
+# 'Also something sweet' belongs beside the dish they have.
+WANTS_BOTH = re.compile(
+    r"\b(?:also|add|and|aur|bhi|with|too|well|plus|extra|more|both|sath|saath|side|starter|"
+    r"for (?:my|him|her|them|us|two|both)|sweet\w*|meeth\w*|mith\w*|dessert\w*|drink\w*|thand\w*|"
+    r"cold)\b|और|भी|साथ|मीठ|ठंड"
+)
+NEW_PART = re.compile(r"[;:—]|\b(?:but|however|so|lekin|magar)\b", re.I)
+CLAUSES = re.compile(
+    rf"{NEW_PART.pattern}|\b(?:here are|here is|here['’]s|these|choose|yeh)\b", re.I
+)
+# 'No dosa', 'without egg' and 'milder than the paneer' do not say that a card shows it.
+NOT_ABOUT_CARDS = re.compile(
+    r"\b(?:no|not|none|without|avoid\w*|free|unavailable|contain\w*|conflict\w*|exclud\w*|"
+    r"unsafe|allerg\w*|than|instead|replac\w*|swap\w*|except|nahi|nahin|bina|jagah)\b|n['’]t\b"
+)
 SAYS_SAME_RESTAURANT = re.compile(
     r"\b(?:same|this|that|your|isi|usi) restaurant\b|\brestaurant in your cart\b"
     r"|(?:इसी|उसी) रेस्टोरेंट"
@@ -99,6 +125,77 @@ def drop_same_restaurant(text: str) -> str:
     """Leave out 'close options from your restaurant' when every dish is from another one."""
     kept = [part for part in split_sentences(text) if not SAYS_SAME_RESTAURANT.search(part.lower())]
     return " ".join(kept)
+
+
+def says_none(text: str) -> bool:
+    return bool(SAYS_THERE_IS_NONE.search(text.lower()))
+
+
+def find_fuller_name(message: str, dish: dict) -> str:
+    """'Mysore Masala Dosa' when they named that and this is only a Masala Dosa. Else empty."""
+    said = " ".join(split_words(message.lower()))
+    own = " ".join(split_words(kind_of(dish)))
+    for name in list_dish_names():
+        fuller = " ".join(split_words(name))
+        is_fuller = own != fuller and re.search(rf"\b{re.escape(own)}\b", fuller)
+        if is_fuller and fuller in said and own not in said.replace(fuller, " "):
+            return name
+    return ""
+
+
+def wants_swap(message: str) -> bool:
+    return bool(ASKS_TO_SWAP.search(message.lower()))
+
+
+def is_poor_swap(message: str, dish: dict, items: list[dict]) -> bool:
+    """Plain rice or a sweet in place of a curry, when they did not ask for it."""
+    text = message.lower()
+    is_swap = wants_swap(text) or WANTS_MILDER.search(text)
+    was_named = name_words(dish) & set(split_words(text))
+    had_main = any(kind_of(item) not in SIDES_AND_SWEETS for item in items)
+    is_side = kind_of(dish) in SIDES_AND_SWEETS
+    return bool(is_swap and is_side and had_main and not was_named)
+
+
+def find_missing_dish(message: str, items: list[dict]) -> str:
+    """'Remove the biryani' with no biryani in the cart. Empty when the wish is about the cart."""
+    text = message.lower()
+    named = load_food_words() & set(split_words(text))
+    in_cart = {word for item in items for word in split_words(item["name"])}
+    if not named or named & in_cart or WANTS_SOMETHING_NEW.search(text):
+        return ""
+    return " ".join(word for word in split_words(text) if word in named)
+
+
+def is_new_wish(message: str) -> bool:
+    """'Something spicy' after an order was shown is another idea, not one more dish."""
+    text = message.lower()
+    return not WANTS_BOTH.search(text) and not load_food_words() & set(split_words(text))
+
+
+def drop_other_foods(text: str, dishes: list[dict]) -> str:
+    """Leave out 'these chicken dishes' when no card shows chicken."""
+    known = " ".join(f"{dish['name']} {dish.get('restaurant_name') or ''}" for dish in dishes)
+    others = load_food_words() - set(split_words(known))
+    kept = []
+    for sentence in split_sentences(text):
+        end = find_false_clause(sentence, others)
+        if end is None:
+            kept.append(sentence)
+        elif before := sentence[:end].strip(" ,;:—"):
+            kept.append(f"{before}.")
+    return " ".join(kept)
+
+
+def find_false_clause(sentence: str, others: frozenset[str]) -> int | None:
+    """Where the first part begins that names a food nobody sees."""
+    starts = [0, *(match.start() for match in CLAUSES.finditer(sentence))]
+    for start, end in zip(starts, [*starts[1:], len(sentence)], strict=True):
+        clause = sentence[start:end].lower()
+        if others & set(split_words(clause)) and not NOT_ABOUT_CARDS.search(clause):
+            parts = [match.start() for match in NEW_PART.finditer(sentence[: start + 1])]
+            return parts[-1] if parts else 0
+    return None
 
 
 def find_dishes_to_remove(message: str, items: list[dict]) -> list[dict]:

@@ -14,6 +14,17 @@ CHOICE_WORDS = DESCRIPTIVE_WORDS | set(
     "no not yes both one two three four under cheapest fastest top rated usual".split()
 )
 
+# In dish names, but also said about any food.
+LOOSE_WORDS = set(
+    "veg masala butter fruit bowl grilled fried fry dum tikka mysore lemon curry".split()
+)
+# Below this a number counts portions or people.
+SMALLEST_PRICE = 20
+PRICE_IN_WORDS = re.compile(
+    r"\b(?:hundred|thousand|fifty|twenty|thirty|forty|sixty|seventy|eighty|ninety|sau|so rupa\w*|"
+    r"hazaa?r|pachaa?s|dhai|dedh|budget)\b|सौ|हज़ार|हजार|पचास|ढाई|डेढ़|बजट"
+)
+
 
 @lru_cache
 def load_menu_words() -> frozenset[str]:
@@ -29,6 +40,13 @@ def list_dish_names() -> list[str]:
     """Each dish once, without its size. The hearing model listens for these."""
     dishes = json.loads((DATA_FOLDER / "dishes.json").read_text(encoding="utf-8"))
     return sorted({dish["name"].split(" (")[0] for dish in dishes})
+
+
+@lru_cache
+def load_food_words() -> frozenset[str]:
+    """Words that name what a dish is made of or what it is, such as 'chicken' and 'dosa'."""
+    words = {word for name in list_dish_names() for word in split_words(name)}
+    return frozenset(words - LOOSE_WORDS)
 
 
 @lru_cache
@@ -70,6 +88,13 @@ def list_amounts(message: str) -> list[str]:
         if name in load_restaurant_names():
             text = text.replace(name, " ")
     return re.findall(r"\d+", text)
+
+
+def names_a_price(messages: list[str]) -> bool:
+    """True when any message has an amount of money, in digits or in words."""
+    amounts = [int(number) for message in messages for number in list_amounts(message)]
+    has_words = any(PRICE_IN_WORDS.search(message.lower()) for message in messages)
+    return has_words or any(amount >= SMALLEST_PRICE for amount in amounts)
 
 
 def find_name_numbers(message: str) -> list[str]:

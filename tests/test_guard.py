@@ -157,7 +157,7 @@ def test_the_scope_check_can_only_quote():
 async def sort_message(message: str, food_parts, other_parts):
     async def ask(request):
         parts = {"food_parts": food_parts, "other_parts": other_parts}
-        yield ModelReply("", [ToolCall("1", "sort_message", parts)], "scripted")
+        return ModelReply("", [ToolCall("1", "sort_message", parts)], "scripted")
 
     return (await find_food_part(message, "", ask)).text
 

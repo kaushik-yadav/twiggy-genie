@@ -1,7 +1,6 @@
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Literal
@@ -68,10 +67,6 @@ class ModelReply:
     cost_microdollars: int = 0
 
 
-class TextRestart:
-    """Text sent so far came from a model that failed, so the backup starts again."""
-
-
 Entry = Message | ModelReply | ToolOutput
 
 
@@ -127,7 +122,7 @@ def openai_items(entry: Entry) -> list:
     return list(entry.raw)
 
 
-async def ask_openai(request: ModelRequest) -> AsyncIterator[str | ModelReply]:
+async def ask_openai(request: ModelRequest) -> ModelReply:
     """A few replies hang for seconds, so a late one gets a second try beside it."""
     first = asyncio.create_task(read_reply(request))
     tries = {first}
@@ -141,9 +136,7 @@ async def ask_openai(request: ModelRequest) -> AsyncIterator[str | ModelReply]:
     finally:
         for task in tries:
             task.cancel()
-    if reply.text:
-        yield reply.text
-    yield reply
+    return reply
 
 
 async def first_success(tries: set[asyncio.Task]) -> ModelReply:
@@ -242,7 +235,7 @@ def gemini_contents(entries: list[Entry]) -> list[types.Content]:
     return contents
 
 
-async def ask_gemini(request: ModelRequest) -> AsyncIterator[str | ModelReply]:
+async def ask_gemini(request: ModelRequest) -> ModelReply:
     declarations = [
         types.FunctionDeclaration(
             name=tool["name"],
@@ -256,23 +249,16 @@ async def ask_gemini(request: ModelRequest) -> AsyncIterator[str | ModelReply]:
         tools=[types.Tool(function_declarations=declarations)] if declarations else None,
         max_output_tokens=MAX_OUTPUT_TOKENS,
     )
-    stream = await gemini_client().aio.models.generate_content_stream(
+    response = await gemini_client().aio.models.generate_content(
         model=get_settings().gemini_model,
         contents=gemini_contents(request.entries),
         config=config,
     )
-    parts = []
-    usage = None
-    async for chunk in stream:
-        usage = chunk.usage_metadata or usage
-        content = chunk.candidates[0].content if chunk.candidates else None
-        for part in (content.parts if content else None) or []:
-            parts.append(part)
-            if part.text and not part.thought:
-                yield part.text
+    content = response.candidates[0].content if response.candidates else None
+    parts = (content.parts if content else None) or []
     if not parts:
         raise RuntimeError("Gemini sent an empty reply")
-    yield read_gemini_reply(parts, usage)
+    return read_gemini_reply(parts, response.usage_metadata)
 
 
 def read_gemini_reply(parts: list[types.Part], usage) -> ModelReply:
@@ -301,17 +287,11 @@ def list_providers(request: ModelRequest) -> list:
     return [ask_openai, ask_gemini]
 
 
-async def ask_model(request: ModelRequest) -> AsyncIterator[str | TextRestart | ModelReply]:
-    """Stream text as it arrives, then the complete reply. Use the backup if the first fails."""
+async def ask_model(request: ModelRequest) -> ModelReply:
+    """The complete reply, because it is checked before anyone sees it."""
     for ask in list_providers(request):
-        sent_text = False
         try:
-            async for part in ask(request):
-                sent_text = sent_text or isinstance(part, str)
-                yield part
-            return
+            return await ask(request)
         except Exception:
             logger.exception("%s failed", ask.__name__)
-            if sent_text:
-                yield TextRestart()
     raise ModelUnavailable

@@ -10,5 +10,7 @@
   {"id": 209, "profile": {"diet": "nonveg", "allergens": [], "city": "Pune"}, "messages": ["one masala dosa from Tiffin Cafe 71, under 300", "any price is fine now, make it 3", "yes"], "expect": {"order": "placed", "items": {"masala dosa": 3}}},
   {"id": 210, "profile": {"diet": "nonveg", "allergens": [], "city": "Bengaluru"}, "messages": ["one mysore masala dosa from Chaat Hub 1", "also add a butter chicken from another restaurant", "no"], "expect": {"order": null, "items": {"mysore masala dosa": 1}}},
   {"id": 211, "profile": {"diet": "nonveg", "allergens": [], "city": "Bengaluru"}, "messages": ["I am allergic to peanuts, show me some snacks"], "expect": {"allergens": ["peanut"], "order": null}},
-  {"id": 212, "profile": {"diet": "veg", "allergens": [], "city": "Bengaluru"}, "messages": ["one mysore masala dosa from Chaat Hub 1", "yes", "one idli sambar from Chaat Hub 1", "no wait, cancel"], "expect": {"order": "placed", "items": {"mysore masala dosa": 1}}}
+  {"id": 212, "profile": {"diet": "veg", "allergens": [], "city": "Bengaluru"}, "messages": ["one mysore masala dosa from Chaat Hub 1", "yes", "one idli sambar from Chaat Hub 1", "no wait, cancel"], "expect": {"order": "placed", "items": {"mysore masala dosa": 1}}},
+  {"id": 213, "profile": {"diet": "nonveg", "allergens": [], "city": "Bengaluru"}, "messages": ["one kadai paneer from Tadka Cafe 73", "swap the paneer for something less spicy", "yes"], "expect": {"order": "placed", "swapped": true}},
+  {"id": 214, "profile": {"diet": "nonveg", "allergens": [], "city": "Bengaluru"}, "messages": ["one mysore masala dosa from Chaat Hub 1", "isko do kar do", "haan"], "expect": {"order": "placed", "items": {"mysore masala dosa": 2}}}
 ]

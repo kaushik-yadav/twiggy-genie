@@ -1,6 +1,6 @@
 import json
 import re
-from collections.abc import AsyncIterator, Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from backend.agent.llm import Message, ModelReply, ModelRequest, ask_model, drop_broken_characters
@@ -137,17 +137,15 @@ def find_left_out_limits(scope: Scope) -> dict:
 async def find_food_part(
     message: str,
     last_answer: str,
-    ask: Callable[[ModelRequest], AsyncIterator[object]] = ask_model,
+    ask: Callable[[ModelRequest], Awaitable[ModelReply]] = ask_model,
 ) -> Scope:
     """Leave out what is not about food before the main model reads the message."""
     data = json.dumps({"assistant_said": last_answer, "message": message}, ensure_ascii=False)
     request = ModelRequest(SCOPE_INSTRUCTIONS, [Message("user", data)], [SORT_MESSAGE])
-    reply = None
-    async for part in ask(request):
-        reply = part if isinstance(part, ModelReply) else reply
-    calls = reply.tool_calls if reply else []
+    reply = await ask(request)
+    calls = reply.tool_calls
     arguments = drop_broken_characters(calls[0].arguments) if calls else None
-    cost = reply.cost_microdollars if reply else 0
+    cost = reply.cost_microdollars
     is_sorted = read_parts(arguments, "food_parts") or read_parts(arguments, "other_parts")
     if is_sorted and not read_parts(arguments, "other_parts"):
         return Scope(message, cost)
