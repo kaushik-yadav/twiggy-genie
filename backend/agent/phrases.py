@@ -1,6 +1,10 @@
 import re
+from typing import Literal
 
 from backend.services.words import split_words
+
+Script = Literal["hinglish", "hindi"]
+Language = Literal["english", "hinglish", "hindi"]
 
 # Every sentence Genie says from code, in English and in Hinglish.
 PHRASES = {
@@ -11,6 +15,14 @@ PHRASES = {
     "rest_left_out": (
         "I only do food orders, so I left the rest out.",
         "Main sirf khane ke order karta hoon, isliye baaki chhod diya.",
+    ),
+    "kept_to_be_safe": (
+        "To be safe, I will keep to this: {limits}. Tell me if that is wrong.",
+        "Safety ke liye main yeh dhyan rakhunga: {limits}. Galat ho to bata dijiye.",
+    ),
+    "ask_a_doctor": (
+        "I cannot judge which food is safe for a health condition, so please ask your doctor.",
+        "Kaunsa khana bimari mein theek hai, yeh main nahi bata sakta. Doctor se poochh lijiye.",
     ),
     "some_options": ("Here are some options.", "Yeh kuch options hain."),
     "what_to_eat": ("What do you feel like eating?", "Kya khana chahenge?"),
@@ -127,6 +139,62 @@ PHRASES = {
         "{restaurant} ka {total} wala order cancel karne ke liye haan boliye.",
     ),
 }
+# The same sentences in Hindi letters, for people who switch to them.
+HINDI_PHRASES = {
+    "only_food": "मैं यहाँ सिर्फ़ खाने के ऑर्डर में मदद करता हूँ। क्या खाना चाहेंगे?",
+    "rest_left_out": "मैं सिर्फ़ खाने के ऑर्डर करता हूँ, इसलिए बाकी छोड़ दिया।",
+    "kept_to_be_safe": "सुरक्षा के लिए मैं यह ध्यान रखूँगा: {limits}। गलत हो तो बता दीजिए।",
+    "ask_a_doctor": "कौन सा खाना बीमारी में ठीक है, यह मैं नहीं बता सकता। डॉक्टर से पूछ लीजिए।",
+    "some_options": "ये कुछ ऑप्शन हैं।",
+    "what_to_eat": "क्या खाना चाहेंगे?",
+    "order_placed": "हो गया! {restaurant} से आपका ऑर्डर प्लेस हो गया।",
+    "say_yes_clearly": "एक बार पक्का कर लें: हाँ बोलिए या बटन दबाइए, तब मैं ऑर्डर करूँगा।",
+    "not_sent_again": (
+        "ठीक है, मैं दोबारा नहीं भेजूँगा। पहली बार ऑर्डर हुआ या नहीं, यह Past orders में देख लीजिए।"
+    ),
+    "order_unsure": (
+        "Twiggy ने जवाब नहीं दिया, इसलिए पता नहीं ऑर्डर हुआ या नहीं। फिर से चेक करने "
+        "के लिए हाँ बोलिए। ऑर्डर दो बार नहीं होगा।"
+    ),
+    "order_changed": (
+        "ऑर्डर बदल गया या पुराना हो गया, इसलिए अभी कुछ ऑर्डर नहीं हुआ। एक बार फिर देख लीजिए।"
+    ),
+    "already_delivered": "आपका पिछला ऑर्डर डिलीवर हो चुका है, इसलिए कैंसल नहीं हो सकता।",
+    "already_cancelled": "आपका पिछला ऑर्डर पहले ही कैंसल हो चुका है।",
+    "too_late_to_cancel": "किचन ने काम शुरू कर दिया है, इसलिए अब यह कैंसल नहीं हो सकता।",
+    "allergy_removed": "ठीक है, {foods} अब फिर से चलेगा।",
+    "ask_clear": (
+        "इससे आपका कार्ट खाली हो जाएगा, और इस चैट की डाइट और प्राइस लिमिट हट जाएगी। "
+        "एलर्जी वैसी ही रहेंगी। क्लियर करने के लिए हाँ बोलिए।"
+    ),
+    "ask_replace": (
+        "आपके कार्ट में {old} की डिश हैं, और एक ऑर्डर एक ही रेस्टोरेंट से हो सकता है। "
+        "उनकी जगह {dish} रख दूँ? बदलने के लिए हाँ बोलिए।"
+    ),
+    "dish_from": "{restaurant} से {dish}",
+    "new_dish": "नई डिश",
+    "old_restaurant": "दूसरे रेस्टोरेंट",
+    "arrives_in": "यह लगभग {minutes} मिनट में आएगा।",
+    "order_cancelled": "आपका ऑर्डर कैंसल हो गया।",
+    "cart_cleared": "आपका कार्ट अब खाली है।",
+    "cart_now": "आपके कार्ट में अब {items} है।",
+    "above_limit": ("यह {total} है, आपकी {limit} की लिमिट से ज़्यादा, इसलिए अभी ऑर्डर नहीं हो सकता।"),
+    "what_instead": "इसके बदले क्या चाहिए?",
+    "none_of_those": "ठीक है, इनमें से कुछ नहीं। फिर क्या चाहिए?",
+    "no_to_place_order": "ठीक है, कुछ ऑर्डर नहीं किया। आपका कार्ट वैसा ही है।",
+    "no_to_cancel_order": "ठीक है, आपका ऑर्डर चालू रहेगा।",
+    "no_to_clear_cart": "ठीक है, आपका कार्ट वैसा ही रहेगा।",
+    "no_to_remove_allergy": "ठीक है, मैं इसे अवॉइड करता रहूँगा।",
+    "no_to_add_to_cart": "ठीक है, आपका कार्ट वैसा ही रहेगा।",
+    "ask_order": "टोटल {total} है। ऑर्डर करने के लिए हाँ बोलिए।",
+    "ask_order_again": ("अभी कुछ ऑर्डर नहीं हुआ। यह ऑर्डर {total} का है। पक्का? एक बार फिर हाँ बोलिए।"),
+    "ask_remove_allergy": (
+        "क्या मैं इस चैट में {foods} अवॉइड करना बंद कर दूँ?{kept} आपका कार्ट वैसा ही "
+        "रहेगा। इसकी इजाज़त देने के लिए हाँ बोलिए।"
+    ),
+    "still_avoided": " {foods} मैं फिर भी अवॉइड करूँगा।",
+    "ask_cancel": "{restaurant} का {total} वाला ऑर्डर कैंसल करने के लिए हाँ बोलिए।",
+}
 HINGLISH_WORDS = {
     "aaj", "aap", "abhi", "accha", "aur", "badal", "batao", "bhai", "bhi", "chahiye", "dena",
     "dikhao", "dusra", "ek", "haan", "hai", "hain", "hoon", "hun", "kahan", "kar", "kardo",
@@ -148,10 +216,16 @@ def is_hinglish(messages: list[str]) -> bool:
     return False
 
 
+def find_language(messages: list[str], script: Script) -> Language:
+    """English stays English. Hindi is written in the letters the user picked."""
+    return script if is_hinglish(messages) else "english"
+
+
 class Phrases:
-    def __init__(self, hinglish: bool = False):
-        self.hinglish = hinglish
+    def __init__(self, language: Language = "english"):
+        self.language = language
 
     def get(self, name: str, **values: str) -> str:
         english, hinglish = PHRASES[name]
-        return (hinglish if self.hinglish else english).format(**values)
+        sentences = {"english": english, "hinglish": hinglish, "hindi": HINDI_PHRASES[name]}
+        return sentences[self.language].format(**values)

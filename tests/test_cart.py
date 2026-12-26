@@ -307,6 +307,22 @@ def test_chosen_limits_replace_the_ones_named_in_chat(sign_up):
     assert cart["max_total"] == 400
 
 
+def test_choosing_a_price_keeps_everything_else(sign_up):
+    client = sign_up(diet="jain")
+    client.put("/api/cart/limits", json={"diet": "veg", "allergens": ["soy"]})
+    cart = client.put("/api/cart/limits", json={"max_total": 300}).json()
+    assert cart["applied_diets"] == ["jain", "veg"]
+    assert cart["applied_allergens"] == ["soy"]
+    assert cart["max_total"] == 300
+
+
+def test_an_assistant_cannot_take_back_limits(new_client, get_token):
+    headers = {"Authorization": f"Bearer {get_token()}"}
+    client = new_client()
+    assert client.put("/api/cart/limits", json={}, headers=headers).status_code == 401
+    assert client.delete("/api/cart/limits", headers=headers).status_code == 401
+
+
 def test_chosen_limits_never_loosen_the_account(sign_up):
     client = sign_up(diet="veg", allergens=["peanut"])
     cart = client.put("/api/cart/limits", json={"diet": "nonveg", "allergens": []}).json()

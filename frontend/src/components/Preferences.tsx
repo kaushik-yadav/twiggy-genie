@@ -15,23 +15,13 @@ interface Props {
   onCart: (cart: Cart) => void
 }
 
-interface Choice {
-  diet: string
-  allergens: string[]
-  maxTotal: number | null
+/** Only what the user just changed, so nothing else in the account can change with it. */
+interface Change {
+  account?: { diet?: string; allergens?: string[] }
+  chat?: { diet?: string | null; allergens?: string[]; max_total?: number | null }
 }
 
 const CHAT_DIETS = [...DIETS.slice(0, 3), { value: 'vegan', name: 'Vegan' }, DIETS[3]]
-
-/** The diet named in this chat comes before the one in the account. */
-function readChoice(profile: Profile, cart: Cart): Choice {
-  const fromChat = cart.applied_diets.filter((diet) => diet !== profile.diet)
-  return {
-    diet: fromChat.at(-1) ?? profile.diet,
-    allergens: cart.applied_allergens,
-    maxTotal: cart.max_total,
-  }
-}
 
 function Chip({ name, isOn, isLocked, isBusy, onClick }: {
   name: string
@@ -61,24 +51,15 @@ export function Preferences({ profile, cart, isBusy, onProfile, onCart }: Props)
   const [error, setError] = useState('')
   const isShared = isDemo(profile)
   const isLocked = isBusy || isSaving
-  const choice = readChoice(profile, cart)
-  const otherAllergens = choice.allergens.filter((allergen) => !ALLERGENS.includes(allergen))
+  const allergensOfChat = cart.applied_allergens.filter((name) => !profile.allergens.includes(name))
+  const otherAllergens = cart.applied_allergens.filter((allergen) => !ALLERGENS.includes(allergen))
 
-  async function save(next: Choice): Promise<void> {
+  async function save({ account, chat }: Change): Promise<void> {
     setError('')
     setIsSaving(true)
-    const canBeSaved = next.diet !== 'vegan'
-    const diet = canBeSaved ? next.diet : profile.diet
     try {
-      if (!isShared) {
-        onProfile(await callApi<Profile>('PATCH', '/api/me', { diet, allergens: next.allergens }))
-      }
-      const inChat = {
-        diet: next.diet === diet && !isShared ? null : next.diet,
-        allergens: isShared ? next.allergens : [],
-        max_total: next.maxTotal,
-      }
-      onCart(await callApi<Cart>('PUT', '/api/cart/limits', inChat))
+      if (account) onProfile(await callApi<Profile>('PATCH', '/api/me', account))
+      onCart(await callApi<Cart>('PUT', '/api/cart/limits', chat ?? {}))
     } catch (problem) {
       setError(problem instanceof ApiError ? problem.message : 'That was not saved. Try again.')
     } finally {
@@ -86,15 +67,25 @@ export function Preferences({ profile, cart, isBusy, onProfile, onCart }: Props)
     }
   }
 
+  function chooseDiet(diet: string): void {
+    // An account cannot keep vegan, so it lasts for this chat.
+    if (isShared || diet === 'vegan') void save({ chat: { diet } })
+    else void save({ account: { diet }, chat: { diet: null } })
+  }
+
   function switchAllergen(allergen: string): void {
-    const isOn = choice.allergens.includes(allergen)
-    const others = choice.allergens.filter((name) => name !== allergen)
-    void save({ ...choice, allergens: isOn ? others : [...others, allergen] })
+    const isOn = cart.applied_allergens.includes(allergen)
+    const inChat = allergensOfChat.filter((name) => name !== allergen)
+    const inAccount = profile.allergens.filter((name) => name !== allergen)
+    if (isOn && !isShared) void save({ account: { allergens: inAccount }, chat: { allergens: inChat } })
+    else if (isOn) void save({ chat: { allergens: inChat } })
+    else if (isShared) void save({ chat: { allergens: [...inChat, allergen] } })
+    else void save({ account: { allergens: [...inAccount, allergen] } })
   }
 
   function savePrice(text: string): void {
     const maxTotal = text ? Number(text) : null
-    if (maxTotal !== choice.maxTotal) void save({ ...choice, maxTotal })
+    if (maxTotal !== cart.max_total) void save({ chat: { max_total: maxTotal } })
   }
 
   /** The shared accounts keep their own diet, so only a stricter one can be added. */
@@ -111,10 +102,10 @@ export function Preferences({ profile, cart, isBusy, onProfile, onCart }: Props)
             <Chip
               key={diet.value}
               name={diet.name}
-              isOn={choice.diet === diet.value}
+              isOn={cart.applied_diets.includes(diet.value)}
               isLocked={isDietLocked(diet.value)}
               isBusy={isLocked}
-              onClick={() => save({ ...choice, diet: diet.value })}
+              onClick={() => chooseDiet(diet.value)}
             />
           ))}
         </div>
@@ -126,7 +117,7 @@ export function Preferences({ profile, cart, isBusy, onProfile, onCart }: Props)
             <Chip
               key={allergen}
               name={allergenName(allergen)}
-              isOn={choice.allergens.includes(allergen)}
+              isOn={cart.applied_allergens.includes(allergen)}
               isLocked={isShared && profile.allergens.includes(allergen)}
               isBusy={isLocked}
               onClick={() => switchAllergen(allergen)}
@@ -145,7 +136,7 @@ export function Preferences({ profile, cart, isBusy, onProfile, onCart }: Props)
           Most to spend in this chat
         </label>
         <input
-          key={choice.maxTotal}
+          key={cart.max_total}
           id="most-to-spend"
           type="number"
           min={1}
@@ -153,7 +144,7 @@ export function Preferences({ profile, cart, isBusy, onProfile, onCart }: Props)
           placeholder="₹, no limit"
           className={INPUT_LOOK}
           disabled={isLocked}
-          defaultValue={choice.maxTotal ?? ''}
+          defaultValue={cart.max_total ?? ''}
           onBlur={(event) => event.target.validity.valid && savePrice(event.target.value)}
         />
       </form>

@@ -68,6 +68,12 @@ NOTE_FOR_USER = {
     "with 'This is', saying why it fits what they asked. "
     f"Do not repeat the price or ask for a yes. {IN_THEIR_LANGUAGE}",
 }
+SHOW_ORDER = "show_order_note"
+SHOW_ORDER_NOTE = {
+    "type": "string",
+    "description": "Send it with your last change to the cart, in place of preview_order. The "
+    f"order is then shown for the user's yes. {NOTE_FOR_USER['description']}",
+}
 
 # Left out to save tokens, or because the model has no use for them.
 HIDDEN_FROM_MODEL = {
@@ -138,6 +144,9 @@ class TwiggyTools:
             if name == "preview_order":
                 properties = {**parameters.get("properties", {}), "note": NOTE_FOR_USER}
                 parameters = {**parameters, "properties": properties, "required": ["note"]}
+            if name in ("add_to_cart", "update_cart_item"):
+                properties = {**parameters["properties"], SHOW_ORDER: SHOW_ORDER_NOTE}
+                parameters = {**parameters, "properties": properties}
             description = tool.description or ""
             if name == "clear_cart":
                 # Genie takes back an allergy with remove_allergy, which keeps the cart.

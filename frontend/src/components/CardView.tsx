@@ -9,6 +9,7 @@ import {
   STATUS_NAMES,
   withRupeeSign,
 } from '../format'
+import { useWriter } from '../script'
 import type { Card, Cart, CartLine, OfferedDish, Order, Safety } from '../types'
 import { useOrder } from '../useOrder'
 import { FoodMark } from './FoodMark'
@@ -133,6 +134,7 @@ function isSameCart(shown: CartLine[], now: CartLine[]): boolean {
 function PreviewCard({ card, cart, isOpen, canReply, onReply }: Props & { card: Extract<Card, { type: 'preview' }> }) {
   const isOutdated = isOpen && cart !== null && !isSameCart(card.cart.items, cart.items)
   const total = rupees(card.cart.total)
+  const write = useWriter()
   return (
     <Panel isUrgent={card.is_second_check}>
       {card.is_second_check && <h3 className="text-2xl font-bold text-warn">One more check: {total}</h3>}
@@ -161,7 +163,7 @@ function PreviewCard({ card, cart, isOpen, canReply, onReply }: Props & { card: 
         </>
       ) : (
         <>
-          <p className="font-medium">{withRupeeSign(card.question)}</p>
+          <p className="font-medium">{withRupeeSign(write(card.question))}</p>
           <YesNo
             yes={card.is_second_check ? `Yes, I'm sure: order for ${total}` : `Yes, order for ${total}`}
             isOpen={isOpen}
@@ -213,6 +215,7 @@ function OrderCard({ order: first }: { order: Order }) {
 }
 
 export function CardView({ card, cart, isOpen, canReply, onReply }: Props) {
+  const write = useWriter()
   switch (card.type) {
     case 'question':
       return (
@@ -246,7 +249,7 @@ export function CardView({ card, cart, isOpen, canReply, onReply }: Props) {
     case 'action':
       return (
         <Panel>
-          <p className="font-medium">{withRupeeSign(card.question)}</p>
+          <p className="font-medium">{withRupeeSign(write(card.question))}</p>
           <YesNo
             yes={ACTION_NAMES[card.action] ?? 'Yes'}
             isOpen={isOpen}

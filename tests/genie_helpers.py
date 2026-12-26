@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 
 from backend.agent.llm import ModelReply, ModelRequest, ToolCall
 from backend.agent.loop import GenieTurn
-from backend.agent.scope import Scope
+from backend.agent.scope import Scope, cut_out
 from backend.agent.tools import connect_tools
 from backend.models import Chat
 
@@ -65,7 +65,12 @@ class GenieUser:
         return result.body
 
     async def send(
-        self, message: str, *replies, model: ScriptedModel | None = None, food_part=None
+        self,
+        message: str,
+        *replies,
+        model: ScriptedModel | None = None,
+        food_part=None,
+        script="hinglish",
     ):
         """Send one message. The model must use up all of its scripted replies."""
         model = model or ScriptedModel(*replies)
@@ -75,10 +80,12 @@ class GenieUser:
             events.append(event)
 
         async def find_food(text: str, last_answer: str) -> Scope:
-            return Scope(text if food_part is None else food_part)
+            if food_part is None:
+                return Scope(text)
+            return Scope(food_part, left_out=cut_out(text, [food_part] if food_part else []))
 
         async with self.tools() as tools:
-            turn = GenieTurn(self.chat, self.context, tools, emit, model, find_food)
+            turn = GenieTurn(self.chat, self.context, tools, emit, model, find_food, script)
             await turn.run(message)
         assert model.replies == []
         turn.events = events

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, callApi, streamChat } from './api'
+import type { Script } from './script'
 import type { Cart, ChatEvent, Message } from './types'
 
 const STORAGE_KEY = 'twiggy-chat'
@@ -69,6 +70,7 @@ export function useChat(
   onCart: (cart: Cart) => void,
   onCartChanged: () => void,
   onLoggedOut: () => void,
+  script: Script,
 ) {
   const [messages, setMessages] = useState<Message[]>([])
   const [isBusy, setIsBusy] = useState(false)
@@ -143,7 +145,7 @@ export function useChat(
       setMessages((current) => [...current, { ...emptyAnswer(), role: 'user', text }, answer])
       sessionStorage.setItem(UNSENT_KEY, text)
       // The page drops old limits itself, so the ones it shows now were chosen for this chat.
-      const body = { message: text, chat_id: chatId.current, ask_id: askId, keep_limits: true }
+      const body = { message: text, chat_id: chatId.current, ask_id: askId, keep_limits: true, script }
       try {
         await streamChat(body, (event) => {
           if (event.type === 'chat') {
@@ -170,7 +172,7 @@ export function useChat(
       }
       return answer
     },
-    [onCart, onLoggedOut, recover, startNew],
+    [onCart, onLoggedOut, recover, script, startNew],
   )
 
   const currentAskId = useCallback(() => findAskId(shown.current), [])

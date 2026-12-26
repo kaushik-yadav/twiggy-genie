@@ -98,14 +98,17 @@ def set_limits(
 
 
 def choose_limits(
-    db: Session, user: User, diet: str | None, allergens: list[str], max_total: int | None
+    db: Session, user: User, changes: dict[str, str | list[str] | int | None]
 ) -> Cart:
-    """Replace everything named in chat with what the user chose. Account limits always stay."""
+    """Replace what was named in chat, only where the user chose. Account limits always stay."""
     cart = get_cart(db, user, lock=True)
-    cart.extra_diets = [normalise_diet(diet)] if diet else []
-    cart.extra_allergens = sorted(normalise_allergens(allergens))
-    cart.max_total = max_total
-    cart.searched_price = None
+    if "diet" in changes:
+        cart.extra_diets = [normalise_diet(changes["diet"])] if changes["diet"] else []
+    if "allergens" in changes:
+        cart.extra_allergens = sorted(normalise_allergens(changes["allergens"]))
+    if "max_total" in changes:
+        cart.max_total = changes["max_total"]
+        cart.searched_price = None
     # A new version makes older previews invalid.
     cart.version += 1
     db.commit()

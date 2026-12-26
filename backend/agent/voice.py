@@ -1,31 +1,51 @@
+import asyncio
 import base64
 import json
-from collections.abc import Iterator
-from functools import lru_cache
+import re
+import time
+from collections.abc import AsyncIterator, Iterator
+from dataclasses import dataclass
 
 import httpx2
-from openai import OpenAI
+from websockets.asyncio.client import connect
+from websockets.exceptions import ConnectionClosed
 
 from backend.agent.cards import rupees
 from backend.agent.llm import TIMEOUT_SECONDS
-from backend.agent.phrases import Phrases, is_hinglish
+from backend.agent.phrases import Phrases, find_language
 from backend.config import get_settings
 
-HEARING_MODEL = "gpt-transcribe"
+HEARING_MODEL = "gpt-live-transcribe"
+CALLS_URL = "https://api.openai.com/v1/realtime/calls"
+EVENTS_URL = "wss://api.openai.com/v1/realtime"
+TRIES_TO_END = 3
+# Also in a sentence without a pause, so that OpenAI keeps telling how long it was.
+LONGEST_PART_SECONDS = 30
+HEARD = "conversation.item.input_audio_transcription"
 SPEAKING_MODEL = "gemini-3.8-flash-tts"
 SPEAKING_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 VOICE = "Sulafat"
-VOICE_STYLE = "warm, clear Indian English customer assistant, steady pace"
+VOICE_STYLE = "warm, clear Indian English, brisk natural conversation pace"
 RECORDING = "A customer in India orders food by voice, in English, Hindi or Hinglish."
-AUDIO_TYPES = {"audio/webm": "webm", "audio/mp4": "mp4", "audio/ogg": "ogg", "audio/wav": "wav"}
+HEARING = {
+    "type": "transcription",
+    "audio": {
+        "input": {
+            "transcription": {
+                "model": HEARING_MODEL,
+                "languages": ["en", "hi"],
+                "prompt": RECORDING,
+            },
+            "noise_reduction": {"type": "near_field"},
+        }
+    },
+}
 
-# $0.0045 a minute.
-HEARING_MICRODOLLARS_PER_SECOND = 75
+# $0.017 a minute, rounded up.
+HEARING_MICRODOLLARS_PER_SECOND = 284
 # About 2 audio tokens per letter, at the price from January 2027.
 SPEAKING_MICRODOLLARS_PER_LETTER = 36
 LONGEST_SPEECH = 700
-# The page records in 32 kbit/s. This is far less, so the length is guessed too long, not too short.
-FEWEST_BYTES_PER_SECOND = 750
 
 STATUS_WORDS = {
     "PLACED": "placed",
@@ -37,37 +57,72 @@ STATUS_WORDS = {
 }
 
 
-@lru_cache
-def hearing_client() -> OpenAI:
-    key = get_settings().openai_api_key
-    return OpenAI(api_key=key, timeout=TIMEOUT_SECONDS, max_retries=1)
+def openai_headers() -> dict[str, str]:
+    return {"Authorization": f"Bearer {get_settings().openai_api_key}"}
 
 
-def highest_hearing_cost(audio: bytes) -> int:
-    seconds = 1 + len(audio) // FEWEST_BYTES_PER_SECOND
-    return seconds * HEARING_MICRODOLLARS_PER_SECOND
+async def open_live_call(offer: str) -> tuple[str, str]:
+    """Connect a browser's microphone to live transcription. The browser never gets a key."""
+    parts = {
+        "sdp": (None, offer, "application/sdp"),
+        "session": (None, json.dumps(HEARING), "application/json"),
+    }
+    async with httpx2.AsyncClient(timeout=TIMEOUT_SECONDS) as http:
+        response = await http.post(CALLS_URL, headers=openai_headers(), files=parts)
+    response.raise_for_status()
+    call_id = response.headers["location"].rsplit("/", 1)[-1]
+    return response.text, call_id
 
 
-def write_down(audio: bytes, audio_type: str) -> tuple[str, int]:
-    """Turn a recording into text. Also returns what it cost."""
-    heard = hearing_client().audio.transcriptions.create(
-        model=HEARING_MODEL,
-        file=(f"speech.{AUDIO_TYPES[audio_type]}", audio, audio_type),
-        prompt=RECORDING,
-        extra_body={"languages": ["en", "hi"]},
-    )
-    cost = round(heard.usage.seconds * HEARING_MICRODOLLARS_PER_SECOND)
-    return use_known_script(heard.text.strip()), cost
+@dataclass
+class Heard:
+    """New words, or the seconds OpenAI counted for a finished part of the call."""
+
+    words: str = ""
+    seconds: int = 0
 
 
-def use_known_script(text: str) -> str:
-    """Hindi is sometimes written in Gujarati or Bengali letters. Unicode orders them all alike."""
-    letters = []
-    for letter in text:
-        code = ord(letter)
-        is_other_script = 0x0980 <= code <= 0x0AFF
-        letters.append(chr(0x0900 + code % 0x80) if is_other_script else letter)
-    return "".join(letters)
+async def follow_live_call(call_id: str) -> AsyncIterator[Heard]:
+    """What OpenAI hears, at least once a second. The browser itself can only send sound."""
+    url = f"{EVENTS_URL}?call_id={call_id}"
+    async with connect(url, additional_headers=openai_headers()) as line:
+        yield Heard()
+        has_words = False
+        part_started = time.monotonic()
+        while True:
+            event = {"type": "quiet"}
+            try:
+                event = json.loads(await asyncio.wait_for(line.recv(), 1))
+            except TimeoutError:
+                yield Heard()
+            except ConnectionClosed:
+                return
+            is_long = time.monotonic() - part_started > LONGEST_PART_SECONDS
+            if has_words and (event["type"] == "quiet" or is_long):
+                # Ends this part, and OpenAI says how long it was.
+                await line.send(json.dumps({"type": "input_audio_buffer.commit"}))
+                has_words = False
+                part_started = time.monotonic()
+            if event["type"] == f"{HEARD}.delta":
+                has_words = True
+                yield Heard(words=event.get("delta") or "")
+            if event["type"] == f"{HEARD}.completed":
+                yield Heard(seconds=round((event.get("usage") or {}).get("seconds") or 0))
+
+
+async def end_live_call(call_id: str) -> None:
+    """Fails when the call may still be running, so that its money is not given back."""
+    async with httpx2.AsyncClient(timeout=TIMEOUT_SECONDS) as http:
+        for _ in range(TRIES_TO_END):
+            try:
+                url = f"{CALLS_URL}/{call_id}/hangup"
+                response = await http.post(url, headers=openai_headers())
+            except httpx2.HTTPError:
+                continue
+            # OpenAI answers 404 when the call is already over.
+            if response.is_success or response.status_code == 404:
+                return
+    raise RuntimeError("The live call may still be running")
 
 
 def describe_card_aloud(card: dict) -> str:
@@ -83,7 +138,9 @@ def describe_card_aloud(card: dict) -> str:
         cart = card["cart"]
         items = ", ".join(f"{item['quantity']} {item['name']}" for item in cart["items"])
         warnings = " ".join(card["warnings"])
-        phrases = Phrases(is_hinglish([card["question"]]))
+        question = card["question"]
+        script = "hindi" if re.search(r"[\u0900-\u097f]", question) else "hinglish"
+        phrases = Phrases(find_language([question], script))
         arrival = phrases.get("arrives_in", minutes=cart["eta_minutes"])
         order = f"{items}, from {cart['restaurant_name']}. {arrival}"
         return f"{order} {warnings} {card['question']}"

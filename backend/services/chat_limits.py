@@ -1,3 +1,6 @@
+from dataclasses import dataclass
+from datetime import datetime
+
 from sqlalchemy.orm import Session
 
 from backend.config import get_settings
@@ -8,6 +11,7 @@ from backend.services.rate_limit import (
     Limit,
     count_attempt,
     count_together,
+    current_window,
     reject_if_limit_reached,
     seconds_left,
 )
@@ -25,8 +29,8 @@ JUDGE_MESSAGES_PER_DAY = 300
 SITE_MESSAGES_PER_DAY = 1000
 SITE_MICRODOLLARS_PER_DAY = 2_000_000
 # Voice has its own money, so it can never use up what typed messages need.
-VOICE_MICRODOLLARS_PER_DAY = 1_000_000
-VOICE_MICRODOLLARS_PER_IP = 300_000
+VOICE_MICRODOLLARS_PER_DAY = 2_000_000
+VOICE_MICRODOLLARS_PER_IP = 600_000
 JUDGE_VOICE_PER_DAY = 600
 VOICE_SPEND_KEY = "voice-spend"
 SPEND_KEY = "genie-spend"
@@ -91,21 +95,36 @@ def voice_budgets(user: User, ip: str) -> list[Limit]:
     return budgets
 
 
-def reserve_voice_money(db: Session, user: User, ip: str, microdollars: int) -> None:
+@dataclass(frozen=True)
+class VoiceCharge:
+    """Money taken for one use of voice, and the day it was taken from."""
+
+    keys: list[str]
+    microdollars: int
+    day: datetime
+
+
+def reserve_voice_money(db: Session, user: User, ip: str, microdollars: int) -> VoiceCharge:
     """Taken before the paid call, so requests sent at the same moment cannot all slip through."""
     budgets = voice_budgets(user, ip)
+    charge = VoiceCharge([budget.key for budget in budgets], microdollars, current_window(DAY))
     totals = [count_attempt(db, budget.key, DAY, amount=microdollars) for budget in budgets]
     passed = [budget for budget, total in zip(budgets, totals, strict=True) if total > budget.count]
     if passed:
-        correct_voice_money(db, user, ip, -microdollars)
+        settle_voice_money(db, charge, 0)
         refuse(passed[0], "Voice is used up for today. You can still type to Genie.")
+    return charge
 
 
-def correct_voice_money(db: Session, user: User, ip: str, difference: int) -> None:
+def settle_voice_money(db: Session, charge: VoiceCharge, cost: int) -> None:
     """Give back what was not used, or add what was missing."""
-    if difference:
-        for budget in voice_budgets(user, ip):
-            count_attempt(db, budget.key, DAY, amount=difference)
+    difference = cost - charge.microdollars
+    is_next_day = charge.day != current_window(DAY)
+    if difference == 0 or (is_next_day and difference < 0):
+        # Money from yesterday must not make today's limit higher.
+        return
+    for key in charge.keys:
+        count_attempt(db, key, DAY, amount=difference)
 
 
 def check_spending(db: Session, user: User) -> None:

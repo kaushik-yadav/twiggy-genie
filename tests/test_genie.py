@@ -492,7 +492,7 @@ async def test_asking_where_the_order_is_shows_the_live_order(genie):
     user = genie()
     await user.send("a dosa", [ADD_DOSA], [PREVIEW])
     await user.send("yes")
-    turn = await user.send("where is my order?", [("track_order", {})], "It is on its way.")
+    turn = await user.send("where is my order?", [("track_order", {})], "It was just placed.")
     assert card_types(turn) == ["order"]
     assert "5 minutes" in turn.model.everything_shown()
 
@@ -559,15 +559,19 @@ async def test_a_dish_in_the_cart_is_not_added_twice_by_mistake(genie):
     assert cart["applied_allergens"] == ["soy"]
 
 
-async def test_a_changed_cart_without_a_preview_is_said_in_words(genie):
+async def test_a_changed_cart_is_always_shown_or_said(genie):
     user = genie()
     await user.send("a dosa", [ADD_DOSA], [PREVIEW])
     more = ("update_cart_item", {"dish_id": "D0001", "quantity": 3})
     turn = await user.send("make it three and something sweet", [more], "No sweets here.")
-    assert "Your cart now has 3 x " in turn.text
+    assert card_types(turn) == ["preview"]
+    more = ("update_cart_item", {"dish_id": "D0001", "quantity": 4})
+    turn = await user.send("make it four", [more], "I can add a sweet too.")
+    assert "Your cart now has 4 x " in turn.text
+    assert turn.cards == []
     fewer = ("update_cart_item", {"dish_id": "D0001", "quantity": 1})
     turn = await user.send("only one", [fewer], [PREVIEW])
-    assert turn.cards[0]["removed"][0].startswith("2 x ")
+    assert turn.cards[0]["removed"][0].startswith("3 x ")
 
 
 async def test_cancel_with_an_unordered_cart_is_explained_to_the_model(genie):
@@ -594,11 +598,51 @@ async def test_a_hinglish_chat_stays_in_hinglish(genie):
     assert "order place ho gaya" in (await user.send("yes")).text
 
 
+async def test_a_chat_can_use_hindi_letters(genie):
+    user = genie()
+    wish = "मुझे एक dosa चाहिए"
+    first = await user.send(wish, [ADD_DOSA], [PREVIEW], script="hindi")
+    assert "Devanagari" in first.model.everything_shown()
+    assert "हाँ बोलिए" in first.cards[0]["question"]
+    assert "प्लेस हो गया" in (await user.send("हाँ", script="hindi")).text
+    english = await user.send("what is in a plain dosa?", "Rice.", script="hindi")
+    assert "Reply in simple spoken Hindi" not in english.model.everything_shown()
+
+
+async def test_a_change_with_a_note_shows_the_order_at_once(genie):
+    user = genie()
+    with_note = ("add_to_cart", {"dish_id": "D0001", "show_order_note": "This is mild."})
+    turn = await user.send("a dosa", [with_note])
+    assert turn.text == "This is mild."
+    assert card_types(turn) == ["preview"]
+    wrong = ("add_to_cart", {"dish_id": "D9999", "show_order_note": "This is mild."})
+    turn = await user.send("another one", [wrong], "I did not find it.")
+    assert turn.cards == []
+
+
+async def test_limits_that_are_saved_already_need_no_call(genie):
+    user = genie(diet="veg", allergens=["peanut"])
+    same = ("save_limits", {"diet": "veg", "exclude_allergens": ["peanuts"]})
+    turn = await user.send("veg food, no peanuts", [same], "Noted.")
+    assert turn.steps == []
+    more = ("save_limits", {"exclude_allergens": ["peanuts", "soy"]})
+    turn = await user.send("I am allergic to soy too", [more], "Noted.")
+    assert (await user.call("view_cart"))["applied_allergens"] == ["peanut", "soy"]
+
+
+async def test_calls_after_a_failed_one_are_skipped(genie):
+    user = genie()
+    wrong = ("add_to_cart", {"dish_id": "D9999"})
+    turn = await user.send("a dosa", [wrong, PREVIEW], "I did not find it.")
+    assert turn.cards == []
+    assert "SKIPPED" in turn.model.everything_shown()
+
+
 async def test_the_street_never_reaches_the_model(genie):
     user = genie()
     await user.send("a dosa", [ADD_DOSA], [PREVIEW])
     await user.send("yes")
-    turn = await user.send("where is it?", [("track_order", {})], "On its way.")
+    turn = await user.send("where is it?", [("track_order", {})], "Just placed.")
     assert "Test Street" not in turn.model.everything_shown()
 
 

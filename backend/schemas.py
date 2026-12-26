@@ -276,7 +276,7 @@ class AddToCartInput(ChatLimits):
 
 
 class ChosenLimits(StrictInput):
-    """Everything this chat adds to the limits saved in the account."""
+    """What this chat adds to the account limits. Only the fields that are sent are changed."""
 
     diet: ChatDiet | None = None
     allergens: Allergens = []
@@ -346,6 +346,9 @@ class ChatInput(StrictInput):
     )
     keep_limits: bool = Field(
         default=False, description="A new chat drops the last diet and price limit without this"
+    )
+    script: Literal["hinglish", "hindi"] = Field(
+        default="hinglish", description="The letters Genie writes Hindi in"
     )
 
 

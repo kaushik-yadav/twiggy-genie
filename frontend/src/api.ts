@@ -1,3 +1,4 @@
+import type { Script } from './script'
 import type { ChatEvent } from './types'
 
 const OFFLINE = 'You seem to be offline. Check your connection and try again.'
@@ -36,11 +37,12 @@ function describeProblem(problem: { field: string; message: string }): string {
   return `${field}: ${message}.`
 }
 
-async function request(method: string, path: string, body?: object): Promise<Response> {
+async function request(method: string, path: string, body?: object, signal?: AbortSignal): Promise<Response> {
   const response = await fetch(path, {
     method,
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
     body: body ? JSON.stringify(body) : undefined,
+    signal,
   }).catch(() => {
     throw new ApiError(0, OFFLINE)
   })
@@ -53,20 +55,36 @@ export async function callApi<T>(method: string, path: string, body?: object): P
   return response.status === 204 ? (undefined as T) : response.json()
 }
 
-/** Turn a recording into text. */
-export async function writeDown(audio: Blob): Promise<string> {
-  const headers = { 'Content-Type': audio.type }
-  const response = await fetch('/api/voice', { method: 'POST', headers, body: audio }).catch(() => {
-    throw new ApiError(0, OFFLINE)
-  })
-  if (!response.ok) throw await readError(response)
-  const heard: { text: string } = await response.json()
-  return heard.text
+export type LiveVoiceUse = 'dictation' | 'call'
+
+type LiveVoiceEvent = { answer: string; seconds: number } | { ready: true } | { words: string }
+
+/** Ask the server for a live voice connection. It lasts as long as this request stays open.
+ *  The browser can only send sound on it. The words come back here, through our server. */
+export async function openLiveVoice(
+  offer: string,
+  use: LiveVoiceUse,
+  signal: AbortSignal,
+  onEvent: (event: LiveVoiceEvent) => void,
+): Promise<void> {
+  const response = await request('POST', '/api/voice/live', { offer, use }, signal)
+  const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader()
+  let unread = ''
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) return
+    const parts = (unread + value).split('\n\n')
+    unread = parts.pop() ?? ''
+    for (const part of parts) {
+      // The other lines only keep the connection open.
+      if (part.startsWith('data: ')) onEvent(JSON.parse(part.slice('data: '.length)))
+    }
+  }
 }
 
 /** Send a message to Genie and hand over each event as it arrives. */
 export async function streamChat(
-  body: { message: string; chat_id: string | null; ask_id: string | null; keep_limits: boolean },
+  body: { message: string; chat_id: string | null; ask_id: string | null; keep_limits: boolean; script: Script },
   onEvent: (event: ChatEvent) => void,
 ): Promise<void> {
   const response = await request('POST', '/api/chat', body)

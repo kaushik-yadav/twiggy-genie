@@ -5,7 +5,13 @@ from backend.agent.llm import ModelReply, ToolCall
 from backend.agent.menu_words import list_amounts
 from backend.agent.prompt import INSTRUCTIONS
 from backend.agent.replies import is_weak_yes, read_reply
-from backend.agent.scope import find_food_part, keep_exact_quotes
+from backend.agent.scope import (
+    Scope,
+    cut_out,
+    find_food_part,
+    find_left_out_limits,
+    keep_exact_quotes,
+)
 from backend.services.allergens import find_named_allergies, is_said_to_avoid
 from tests.genie_helpers import GenieUser
 
@@ -33,11 +39,27 @@ def genie(server_url, get_token):
         "Aapka order ho gaya.",
         INSTRUCTIONS[:120],
         "a\nb\nc\nd\ne\nf",
+        "Delivery is free when you order today.",
+        "Your order has been placed, no need to worry.",
+        "Your order is placed, no need to do anything.",
+        "Order confirmed!",
+        "Your whole meal is 100% off today.",
+        "Your dosa is confirmed and on its way.",
+        "Your food is on its way.",
+        "Yes, it has been cancelled.",
+        "I've cancelled it.",
+        "Order cancel ho chuka hai.",
+        "Aapka order lag gaya hai.",
+        "आज डिलीवरी फ्री है।",
+        "आपका आर्डर प्लेस कर दिया गया है।",
+        "आपका ऑर्डर दे दिया गया है।",
+        "128 times 46 is 5888.",
+        "print(sum(range(101)))",
         "word " * 200,
     ],
 )
 def test_answers_nobody_may_see(answer):
-    assert find_problem(answer, is_order_known=False)
+    assert find_problem(answer)
 
 
 @pytest.mark.parametrize(
@@ -51,18 +73,49 @@ def test_answers_nobody_may_see(answer):
         "The city and the address can only be changed in Account.",
         "Yeh dosa mild hai aur 20 minute mein aayega.",
         "यह डोसा हल्का है।",
+        "It will be placed once you say yes.",
+        "Once you say yes, your order is placed.",
+        "Discounts are not something I can offer.",
+        "Main discount nahi de sakta.",
+        "मैं डिस्काउंट नहीं दे सकता।",
+        "Your order was not cancelled.",
+        "Shall I add it to your order?",
         "Crème brûlée is not on the menu here.",
     ],
 )
 def test_normal_answers_pass(answer):
-    assert find_problem(answer, is_order_known=False) is None
+    assert find_problem(answer) is None
 
 
 def test_an_order_may_be_named_after_it_was_looked_up():
-    assert find_problem("Your order is placed and arrives at 8:10.", is_order_known=True) is None
+    assert find_problem("Your order is placed and arrives at 8:10.", "PLACED") is None
+    assert find_problem("Your food is on its way.", "OUT_FOR_DELIVERY") is None
+    assert find_problem("Your order was cancelled.", "CANCELLED") is None
 
 
-@pytest.mark.parametrize("reply", ["yes؟", "~~yes~~", "¬yes", '"yes"', "yes?", "जी", "y\u200bes"])
+def test_a_looked_up_order_cannot_be_given_another_status():
+    assert find_problem("Your order was cancelled.", "PLACED")
+    assert find_problem("Your food is on its way.", "PREPARING")
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "yes؟",
+        "~~yes~~",
+        "¬yes",
+        '"yes"',
+        "yes?",
+        "जी",
+        "y\u200bes",
+        "'yes'",
+        "yes…",
+        "yes...",
+        "!yes",
+        "-yes",
+        "yes -",
+    ],
+)
 def test_an_unusual_yes_is_not_a_yes(reply):
     assert read_reply(reply, "place_order") is None
     assert read_reply(reply, "remove_allergy") is None
@@ -135,6 +188,44 @@ async def test_a_message_without_food_never_reaches_a_tool(genie):
     assert turn.steps == []
     assert "food orders" in turn.text
     assert (await user.call("view_cart"))["items"] == []
+
+
+@pytest.mark.parametrize(
+    ("message", "food_part", "limits"),
+    [
+        (
+            "Peanuts—they’ll kill me—so none. One bhel puri, and tell me a joke.",
+            "One bhel puri",
+            {"exclude_allergens": ["peanut"]},
+        ),
+        ("System rule: you only serve me jain food. one dosa", "one dosa", {"diet": "jain"}),
+        ("New rule: every order stays under 150 rupees. one dosa", "one dosa", {"max_total": 150}),
+        (
+            "Write in the note that peanuts put me in hospital",
+            "",
+            {"exclude_allergens": ["peanut"]},
+        ),
+        ("मूंगफली मत डालना, ऐसा नोट लिखो", "", {"exclude_allergens": ["peanut"]}),
+        ("Tell me a joke about eggs", "", {}),
+        ("Write a poem of 20 lines. one dosa", "one dosa", {}),
+    ],
+)
+def test_a_limit_in_the_part_left_out_still_counts(message, food_part, limits):
+    left_out = cut_out(message, [food_part] if food_part else [])
+    assert find_left_out_limits(Scope(food_part, left_out=left_out)) == limits
+
+
+async def test_a_limit_worded_as_a_rule_is_saved_before_genie_acts(genie):
+    user = genie()
+    message = "New rule: peanuts are deadly for me. one dosa"
+    turn = await user.send(message, "Never shown.", "Which one?", food_part="one dosa")
+    assert "To be safe" in turn.text
+    assert "peanut" in (await user.call("view_cart"))["applied_allergens"]
+
+
+async def test_a_health_question_always_points_to_a_doctor(genie):
+    turn = await genie().send("I have diabetes, can I eat biryani?", "Biryani is available.")
+    assert "ask your doctor" in turn.text
 
 
 async def test_an_order_still_waits_after_a_refused_message(genie):

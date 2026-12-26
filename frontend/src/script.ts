@@ -1,4 +1,26 @@
-/** Hindi speech is written down in Hindi letters. Here it becomes Hinglish, as people type it. */
+import { createContext, useCallback, useContext } from 'react'
+
+/** The letters Hindi is shown in. English always stays English. */
+export type Script = 'hinglish' | 'hindi'
+
+const STORAGE_KEY = 'twiggy-script'
+export const ScriptContext = createContext<Script>('hinglish')
+
+export function readSavedScript(): Script {
+  return localStorage.getItem(STORAGE_KEY) === 'hindi' ? 'hindi' : 'hinglish'
+}
+
+export function saveScript(script: Script): void {
+  localStorage.setItem(STORAGE_KEY, script)
+}
+
+/** Shows any text in the letters the user picked. */
+export function useWriter(): (text: string) => string {
+  const script = useContext(ScriptContext)
+  return useCallback((text) => (script === 'hinglish' && hasHindi(text) ? writeHinglish(text) : text), [script])
+}
+
+// Speech is written down in Hindi letters. The rules below turn it into Hinglish, as people type it.
 
 const VOWELS: Record<string, string> = {
   अ: 'a', आ: 'aa', इ: 'i', ई: 'ee', उ: 'u', ऊ: 'oo', ए: 'e', ऐ: 'ai', ओ: 'o', औ: 'au', ऑ: 'o', ऋ: 'ri', ऍ: 'e',
@@ -98,5 +120,5 @@ export function writeHinglish(text: string): string {
     .replace(HINDI_DIGIT, (digit) => String(digit.charCodeAt(0) - 0x0966))
     .replace(/।/g, '.')
     .replace(HINDI_WORD, writeWord)
-  return latin.charAt(0).toUpperCase() + latin.slice(1)
+  return latin.replace(/(^|[.!?]\s+)([a-z])/g, (_, before, letter) => before + letter.toUpperCase())
 }

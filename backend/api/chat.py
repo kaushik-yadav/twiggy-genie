@@ -9,6 +9,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from backend.agent.loop import GenieTurn
+from backend.agent.phrases import Script
 from backend.agent.tools import connect_tools
 from backend.api.dependencies import AccountOwner, Database, client_ip
 from backend.api.streaming import NO_BUFFERING, format_event
@@ -64,7 +65,9 @@ def save_turn(chat: Chat, token: str | None, microdollars: int) -> None:
         chats.finish_turn(db, chat)
 
 
-async def answer(chat: Chat, context: dict, message: str, events: asyncio.Queue) -> None:
+async def answer(
+    chat: Chat, context: dict, message: str, script: Script, events: asyncio.Queue
+) -> None:
     """Run one turn, save it, and end the event stream with None."""
     token = None
     turn = None
@@ -72,7 +75,7 @@ async def answer(chat: Chat, context: dict, message: str, events: asyncio.Queue)
         async with asyncio.timeout(TURN_SECONDS):
             token = await run_sync(issue_genie_token, chat.user_id)
             async with connect_tools(get_settings().genie_mcp_url, token) as tools:
-                turn = GenieTurn(chat, context, tools, events.put)
+                turn = GenieTurn(chat, context, tools, events.put, script=script)
                 await turn.run(message)
     except Exception:
         logger.exception("Genie could not finish a turn")
@@ -88,9 +91,11 @@ async def answer(chat: Chat, context: dict, message: str, events: asyncio.Queue)
         await events.put(None)
 
 
-async def stream_events(chat: Chat, context: dict, message: str) -> AsyncIterator[str]:
+async def stream_events(
+    chat: Chat, context: dict, message: str, script: Script
+) -> AsyncIterator[str]:
     events: asyncio.Queue = asyncio.Queue()
-    task = asyncio.create_task(answer(chat, context, message, events))
+    task = asyncio.create_task(answer(chat, context, message, script, events))
     running_turns.add(task)
     task.add_done_callback(running_turns.discard)
     await events.put({"type": "chat", "chat_id": chat.id})
@@ -120,7 +125,7 @@ def send_message(
     context = describe_user(db, user)
     # Hand the connection back now, or a few open streams would use up all of them.
     db.close()
-    events = stream_events(chat, context, body.message)
+    events = stream_events(chat, context, body.message, body.script)
     return StreamingResponse(events, media_type="text/event-stream", headers=NO_BUFFERING)
 
 

@@ -71,6 +71,16 @@ def offer_card(dishes: list[dict], safety: dict) -> dict:
     return {"type": "offer", "dishes": dishes, "safety": safety}
 
 
+def describe_named_limits(limits: dict) -> str:
+    """For example 'no peanut, only jain food, at most Rs 150'."""
+    parts = [f"no {name.replace('_', ' ')}" for name in limits.get("exclude_allergens", [])]
+    if "diet" in limits:
+        parts.append(f"only {limits['diet']} food")
+    if "max_total" in limits:
+        parts.append(f"at most {rupees(limits['max_total'])}")
+    return ", ".join(parts)
+
+
 def question_card(choices: list[str]) -> dict:
     return {"type": "question", "choices": choices}
 
