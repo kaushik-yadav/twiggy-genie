@@ -22,11 +22,12 @@ function StepLine({ step }: { step: Step }) {
   )
 }
 
-function StepTrace({ steps }: { steps: Step[] }) {
+/** Every tool Genie used. Open for the newest answer, and folded away for older ones. */
+function StepTrace({ steps, isOpen }: { steps: Step[]; isOpen: boolean }) {
   if (steps.length === 0) return null
   const count = steps.length === 1 ? '1 step' : `${steps.length} steps`
   return (
-    <details className="group text-[0.95rem]">
+    <details open={isOpen} className="group text-[0.95rem]">
       <summary className="inline-flex min-h-8 list-none items-center gap-1.5 rounded-lg text-soft hover:text-text">
         What Genie did, {count}
         <ChevronDown size={15} className="transition-transform group-open:rotate-180" />
@@ -119,7 +120,7 @@ export function ChatMessage({ message, isLatest, isBusy, cart, onReply }: Props)
           />
         ))}
         {message.error && <Notice isBad>{message.error}</Notice>}
-        {!isWorking && <StepTrace steps={message.steps} />}
+        {!isWorking && <StepTrace steps={message.steps} isOpen={isLatest} />}
       </div>
     </article>
   )

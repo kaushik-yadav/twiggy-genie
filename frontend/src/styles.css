@@ -139,7 +139,6 @@
 }
 
 /* Dialogs that move both when they open and when they close. */
-.sheet,
 .pop {
   --hidden-place: translateY(100%);
   transform: var(--hidden-place);
@@ -206,47 +205,36 @@
   }
 }
 
-/* Dishes ride past on a kitchen belt, and wait while someone looks at them. */
-.belt-track {
-  animation: belt linear infinite;
-}
-
-.belt:hover .belt-track,
-.belt:focus-within .belt-track {
-  animation-play-state: paused;
-}
-
-.belt-floor {
-  background: repeating-linear-gradient(90deg, #1b1b1b 0 26px, #333 26px 30px);
-  animation: belt-floor 1s linear infinite;
-}
-
-.belt:hover .belt-floor,
-.belt:focus-within .belt-floor {
-  animation-play-state: paused;
-}
-
-@keyframes belt {
-  to {
-    transform: translateX(-50%);
-  }
-}
-
-@keyframes belt-floor {
-  to {
-    background-position: -30px 0;
-  }
-}
-
-.skeleton {
-  display: block;
-  background: linear-gradient(100deg, var(--raised) 40%, var(--line) 50%, var(--raised) 60%) 0 0 / 240% 100%;
-  animation: shimmer 1.4s linear infinite;
-}
-
 /* The dots fade out behind the words and stay bright beside them. */
 .dot-window {
-  mask-image: linear-gradient(100deg, #0003 30%, #000a 62%);
+  mask-image: linear-gradient(100deg, #0004 30%, #000d 58%);
+}
+
+/* Dishes take their size from the stage, so they fit any window. */
+.food-stage {
+  container-type: size;
+}
+
+.food-tile {
+  width: min(38cqh, 40cqw);
+  aspect-ratio: 1;
+}
+
+.bob {
+  animation: bob 5.6s ease-in-out infinite;
+}
+
+@keyframes bob {
+  50% {
+    transform: translateY(-7%) rotate(2deg);
+  }
+}
+
+/* A cone of light in the colour of the picked dish. */
+.spotlight {
+  background: linear-gradient(currentColor, transparent 95%);
+  clip-path: polygon(44% 0, 56% 0, 100% 100%, 0 100%);
+  filter: blur(6px);
 }
 
 /* Covers the dots under the rider, on any background. */
@@ -364,10 +352,6 @@
   ::after {
     animation: none !important;
     transition: none !important;
-  }
-
-  .belt {
-    overflow-x: auto;
   }
 
   .shimmer {

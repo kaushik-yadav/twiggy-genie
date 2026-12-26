@@ -1,21 +1,16 @@
-import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useRef, useState } from 'react'
-import { rupees } from '../format'
+import { motion } from 'motion/react'
+import { useEffect, useState } from 'react'
 import { isMotionReduced } from '../motion'
 import { ALL_DISHES } from '../swarm'
 import { Count } from './Count'
+import type { Wave } from './DotStage'
 import { Genie } from './Face'
-import { FoodArt } from './FoodArt'
-import { FoodMark } from './FoodMark'
+import { FoodStage, type Pick } from './FoodStage'
 
 interface Story {
   steps: { words: string; left: number; says: string }[]
-  dish: { name: string; type: 'veg' | 'nonveg'; price: number; restaurant: string; facts: string }
-  /** Nine dishes, and the step at which each one is out. The picked dish never is. */
-  tiles: [string, number][]
+  dish: Pick
 }
-
-const NEVER = 99
 
 // Counted in the dataset, one rule after the other. The time is to the middle of the city.
 const STORIES: Story[] = [
@@ -35,17 +30,6 @@ const STORIES: Story[] = [
       restaurant: 'Sweet Corner 85, Bengaluru',
       facts: 'Rated 4.7, arrives in 20 minutes',
     },
-    tiles: [
-      ['Kung Pao Chicken', 4],
-      ['Rasmalai', 1],
-      ['Crab Masala', 2],
-      ['Quinoa Salad', 1],
-      ['Mysore Masala Dosa', NEVER],
-      ['Schezwan Fried Rice', 3],
-      ['Chettinad Chicken', 5],
-      ['Jeera Rice', 1],
-      ['Chilli Paneer', 3],
-    ],
   },
   {
     steps: [
@@ -62,17 +46,6 @@ const STORIES: Story[] = [
       restaurant: 'Masala Cafe 68, Mumbai',
       facts: 'Rated 4.9, arrives in 40 minutes',
     },
-    tiles: [
-      ['Fruit Custard', 1],
-      ['Paneer Biryani', 3],
-      ['Veg Hakka Noodles', 1],
-      ['Egg Biryani', 2],
-      ['Pav Bhaji', 1],
-      ['Mutton Biryani', NEVER],
-      ['Dal Makhani', 1],
-      ['Veg Dum Biryani', 4],
-      ['Hyderabadi Chicken Biryani', 3],
-    ],
   },
   {
     steps: [
@@ -87,19 +60,12 @@ const STORIES: Story[] = [
       restaurant: 'Biryani Express 31, Bengaluru',
       facts: 'Rated 4.5, arrives in 32 minutes',
     },
-    tiles: [
-      ['Prawn Curry', 1],
-      ['Gulab Jamun', 2],
-      ['Pani Puri', 1],
-      ['Peanut Chikki', NEVER],
-      ['Butter Chicken', 1],
-      ['Chocolate Brownie', 2],
-      ['Rasmalai', 2],
-      ['Vada Pav', 1],
-      ['Fruit Custard', 2],
-    ],
   },
 ]
+const PICK_SAYS = 'dish left. Genie waits for your yes.'
+const STEP_SAYS = STORIES.flatMap((story) => story.steps.map((step) => step.says))
+const ALL_SAYS = [...new Set([PICK_SAYS, ...STEP_SAYS])]
+const TAGLINE = ['You say it.', 'Genie gets it.']
 const STEP_MS = 1150
 const RESULT_MS = 6500
 
@@ -120,123 +86,83 @@ function useStories() {
   return { ...STORIES[story], story, step, isOver }
 }
 
-/** Nine dishes that shrink away as the wish gets longer. The last one flies to the ticket. */
-function Shortlist({ tiles, step }: { tiles: Story['tiles']; step: number }) {
+/** Every wish lies in the same place, so the space always fits the longest one and nothing around it moves. */
+function Wishes({ story, step }: { story: number; step: number }) {
   return (
-    <motion.div
-      className="absolute inset-0 m-auto grid aspect-square max-h-full max-w-full grid-cols-3 gap-[4%]"
-      exit={{ opacity: 0, transition: { duration: 0.2 } }}
-    >
-      {tiles.map(([dish, leavesAt], position) => (
-        <motion.div
-          key={dish}
-          initial={{ scale: 0, rotate: -20 }}
-          animate={step >= leavesAt ? { scale: 0.1, rotate: 0, opacity: 0.3 } : { scale: 1, rotate: 0, opacity: 1 }}
-          transition={{ type: 'spring', stiffness: 260, damping: 20, delay: step === 0 ? position * 0.05 : (position % 3) * 0.05 }}
+    <div className="grid max-w-[24ch] text-[clamp(1.25rem,min(1.9vw,3.4vh),1.8rem)] leading-snug">
+      {STORIES.map(({ steps }, position) => (
+        <p
+          key={position}
+          className={`col-start-1 row-start-1 flex flex-wrap content-start gap-x-[0.28em] ${position === story ? '' : 'invisible'}`}
         >
-          <motion.div layoutId={leavesAt === NEVER ? 'picked dish' : undefined} className="size-full">
-            <FoodArt dish={dish} className="size-full rounded-[22%]" />
-          </motion.div>
-        </motion.div>
+          {steps.map(({ words }, order) => {
+            const isSaid = position === story && order <= step
+            return (
+              <motion.span
+                key={words}
+                initial={false}
+                animate={isSaid ? { opacity: 1, filter: 'blur(0px)' } : { opacity: 0, filter: 'blur(6px)' }}
+                transition={{ duration: isSaid ? 0.4 : 0 }}
+              >
+                {words}
+              </motion.span>
+            )
+          })}
+        </p>
       ))}
-    </motion.div>
+    </div>
   )
 }
 
-/** The ticket for the dish that is left, printed below its drawing. It is a real one. */
-function FoundDish({ dish }: { dish: Story['dish'] }) {
+/** The number has its own line, so the words below it stay in place while it counts. */
+function Matches({ matching, says }: { matching: number; says: string }) {
   return (
-    <motion.div
-      className="w-full max-w-[19rem] drop-shadow-2xl"
-      initial={{ clipPath: 'inset(0 0 100% 0)', y: -40 }}
-      animate={{ clipPath: 'inset(0 0 -10% 0)', y: 0 }}
-      exit={{ opacity: 0, y: 30, transition: { duration: 0.25 } }}
-      transition={{ duration: 0.8, delay: 0.5, ease: [0.2, 0.8, 0.2, 1] }}
-    >
-      <div className="torn grid gap-2.5 rounded-t-xl bg-paper px-5 pt-4 pb-7 text-ink">
-        <p className="flex items-start gap-2 text-lg leading-snug font-semibold">
-          <FoodMark type={dish.type} />
-          <span className="flex-1">{dish.name}</span>
-          <span>{rupees(dish.price)}</span>
-        </p>
-        <p className="text-[0.95rem] leading-snug text-ink-soft">
-          {dish.restaurant}
-          <br />
-          {dish.facts}
-        </p>
-        <p className="rounded-xl bg-ink py-2 text-center font-semibold text-white" aria-hidden="true">
-          Yes, order it
-        </p>
-      </div>
-    </motion.div>
+    <div className="max-w-[34ch] text-[1.15rem] leading-snug" aria-hidden="true">
+      <strong className="block text-[1.6rem] leading-tight font-bold tabular-nums">
+        <Count value={matching} />
+      </strong>
+      <span className="grid">
+        {ALL_SAYS.map((text) => (
+          <span key={text} className={`col-start-1 row-start-1 ${text === says ? '' : 'invisible'}`}>
+            {text}
+          </span>
+        ))}
+      </span>
+    </div>
   )
 }
 
 interface Props {
-  onMatching: (matching: number) => void
+  onSpotlight: (wave: Wave) => void
 }
 
-/** The left side of the first page: what Genie does, played on all 3,000 dishes. */
-export function Pitch({ onMatching }: Props) {
-  const { steps, dish, tiles, story, step, isOver } = useStories()
+/** The left side of the first page: a wish is said, and Genie brings one dish into the light. */
+export function Pitch({ onSpotlight }: Props) {
+  const { steps, dish, story, step, isOver } = useStories()
   const current = steps[Math.min(step, steps.length - 1)]
-  const matching = isOver ? 1 : current.left
-  const latestOnMatching = useRef(onMatching)
-  latestOnMatching.current = onMatching
-  useEffect(() => latestOnMatching.current(matching), [matching])
-
   return (
-    <div className="grid items-center gap-x-8 gap-y-5 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
-      <div className="grid gap-[clamp(0.8rem,2.8vh,2rem)]">
+    <div className="grid h-full items-center gap-x-6 gap-y-5 md:grid-cols-[auto_minmax(0,1fr)]">
+      <div className="grid gap-[clamp(0.6rem,2.8vh,2rem)]">
         <motion.h1
-          className="max-w-[11ch] text-[clamp(2.7rem,min(5.8vw,11vh),6rem)] leading-[0.96] tracking-tight"
+          className="text-[clamp(2.6rem,min(4.7vw,10vh),6rem)] leading-[1.02] tracking-tight"
           initial={{ fontVariationSettings: "'wght' 200, 'wdth' 75", opacity: 0 }}
           animate={{ fontVariationSettings: "'wght' 680, 'wdth' 100", opacity: 1 }}
           transition={{ duration: 1.1, ease: [0.2, 0.8, 0.2, 1] }}
         >
-          Tell Genie what you feel like eating
-        </motion.h1>
-        <p className="flex min-h-[4.2em] md:min-h-[2.6em] max-w-[24ch] flex-wrap content-start gap-x-[0.28em] text-[clamp(1.25rem,min(1.9vw,3.4vh),1.8rem)] leading-snug">
-          {steps.slice(0, step + 1).map((part, position) => (
-            <motion.span
-              key={`${story} ${position}`}
-              initial={{ opacity: 0, y: 14, filter: 'blur(6px)' }}
-              animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-              transition={{ duration: 0.4 }}
-            >
-              {part.words}
-            </motion.span>
+          {TAGLINE.map((line) => (
+            <span key={line} className="block whitespace-nowrap">
+              {`${line} `}
+            </span>
           ))}
-        </p>
-        <div className="flex min-h-16 items-center gap-3">
+        </motion.h1>
+        <Wishes story={story} step={step} />
+        <div className="flex items-center gap-3">
           <Genie mood={isOver ? 'talking' : 'thinking'} className="size-12" isTravelling />
-          <p className="max-w-[34ch] text-[1.15rem] leading-snug" aria-hidden="true">
-            <strong className="text-[1.6rem] font-bold">
-              <Count value={matching} />
-            </strong>{' '}
-            {isOver ? 'pick. Genie shows the total and waits for your yes.' : current.says}
-          </p>
+          <Matches matching={isOver ? 1 : current.left} says={isOver ? PICK_SAYS : current.says} />
         </div>
       </div>
-      <div className="relative h-[calc(clamp(9rem,27vh,17rem)+13rem)] max-md:h-44">
-        <AnimatePresence>
-          {isOver ? (
-            <motion.div
-              key={`found ${story}`}
-              className="absolute inset-0 grid justify-items-center gap-4 md:grid-rows-[1fr_12rem]"
-              exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.25 } }}
-            >
-              <motion.div layoutId="picked dish" className="aspect-square h-full min-h-0">
-                <FoodArt dish={dish.name} className="size-full rounded-[18%]" />
-              </motion.div>
-              <div className="flex w-full justify-center max-md:hidden">
-                <FoundDish dish={dish} />
-              </div>
-            </motion.div>
-          ) : (
-            <Shortlist key={`list ${story}`} tiles={tiles} step={step} />
-          )}
-        </AnimatePresence>
+      <div className="h-full max-h-[38rem] min-h-0 self-center max-md:h-[18rem]">
+        <FoodStage pick={isOver ? dish : null} onSpotlight={onSpotlight} />
       </div>
     </div>
   )

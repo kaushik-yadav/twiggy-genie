@@ -67,8 +67,19 @@ THANKS_PHRASES = [
 PLEASED_PHRASES = [
     "great", "perfect", "cool", "nice", "good", "awesome", "accha", "acha", "badhiya",
     "bahut badhiya", "अच्छा", "बढ़िया", "बहुत बढ़िया", "परफेक्ट", "no", "nope", "nah",
-    "no thanks", "not now", "nahi", "nahin", "nai", "abhi nahi", "नहीं", "नो", "अभी नहीं",
+    "all good", "im good", "i am good", "we are good", "im fine", "i am fine", "thats fine",
+    "all set", "im all set", "not really", "no need", "sab theek", "sab theek hai", "sab badhiya",
+    "सब ठीक", "सब ठीक है", "no thanks", "not now", "nahi",
+    "nahin", "nai", "abhi nahi", "नहीं", "नो", "अभी नहीं",
 ]  # fmt: skip
+# "Yeah, you can end the call now", in whatever words, but not "don't end the call".
+ENDS_CALL = re.compile(
+    r"\b(?:end|cut|close|disconnect|finish|stop|drop) (?:the |this |my )?(?:call|phone)\b"
+    r"|\bhang up\b|\b(?:call|phone) (?:ko )?(?:cut|end|band|kaat|kat|rakh|disconnect)\b"
+    r"|(?:कॉल|फोन|फ़ोन) (?:को )?(?:कट|काट|एंड|बंद|रख)"
+)
+KEEPS_CALL = re.compile(r"\b(?:dont|not|never|wait|before|mat|nahi)\b|मत|नहीं|रुको")
+LONGEST_END_OF_CALL = 9
 Goodbye = Literal["bye", "enough", "thanks", "pleased"]
 
 # "Cancel it" says no to an order, but yes to cancelling one.
@@ -196,11 +207,19 @@ def is_weak_yes(message: str) -> bool:
     return words != ["yeah"] and contains_only(words, WEAK_WITH_OTHERS)
 
 
+def asks_to_end_call(words: list[str]) -> bool:
+    said = " ".join(words)
+    is_short = len(words) <= LONGEST_END_OF_CALL
+    return is_short and bool(ENDS_CALL.search(said)) and not KEEPS_CALL.search(said)
+
+
 def read_goodbye(message: str) -> Goodbye | None:
     """Decide if a whole message only ends the talk. The model gets everything else."""
+    words = [word for word in exact_words(message) if word not in POLITE_WORDS]
+    if asks_to_end_call(words):
+        return "bye"
     if has_doubt(message):
         return None
-    words = [word for word in exact_words(message) if word not in POLITE_WORDS]
     others = PLEASED_PHRASES + WEAK_YES_PHRASES
     if not contains_only(words, BYE_PHRASES + ENOUGH_PHRASES + THANKS_PHRASES + others):
         return None

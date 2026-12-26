@@ -18,9 +18,14 @@ const FINISHED = /[.?!।]\s*$/
 const YES = /^\W*(yes|yeah|yep|ok|okay|sure|confirm|place|haan?|ji|theek|हाँ|हां|जी|ठीक|ओके)/iu
 // In a loud room there is never silence, but the words stop.
 const NO_NEW_WORDS_MS = 3500
+// Words come within half a second, so whatever is still loud after this is only noise.
+const LAST_WORDS_MS = 1200
 const NOBODY_THERE_MS = 45_000
 // After an order there is mostly nothing left to say.
-const NOTHING_MORE_MS = 8000
+const NOTHING_MORE_MS = 5000
+// Someone who is just starting to speak gets longer, but a loud room cannot keep the call open.
+const NOTHING_MORE_IN_NOISE_MS = 9000
+const SPEAKING_NOW_MS = 400
 // Higher while Genie speaks, because a little of its own voice comes back.
 const LOWEST_INTERRUPTION_LEVEL = 0.03
 const INTERRUPTION_MS = 250
@@ -90,7 +95,8 @@ export function useCall(chat: ReturnType<typeof useChat>) {
     let endsAt = Infinity
     let endReason: EndReason | null = null
     let isClosed = false
-    let hasOrdered = false
+    // The order is placed, and nothing was offered or asked since.
+    let isAllDone = false
     let problem: unknown = null
 
     function show(next: CallStage): void {
@@ -100,17 +106,20 @@ export function useCall(chat: ReturnType<typeof useChat>) {
 
     /** Wait until the user has finished a sentence, tapped a card, or left. */
     async function listen(active: Ear): Promise<void> {
-      let mutedMs = 0
+      const startedAt = performance.now()
+      let aloneSince = startedAt
       while (!signal.aborted && tapped.current === null) {
         await sleep(CHECK_EVERY_MS)
         const now = performance.now()
         const { text, quietMs, isSettled } = active.hear()
         // Someone with a muted microphone is still there.
-        if (muted.current) mutedMs = quietMs
-        const silentMs = quietMs - mutedMs
+        if (muted.current) aloneSince = now
+        // Counted without words, because no room is ever completely silent.
+        const isSpeaking = !muted.current && quietMs < SPEAKING_NOW_MS
+        const patienceMs = isSpeaking ? NOTHING_MORE_IN_NOISE_MS : NOTHING_MORE_MS
         if (now > endsAt) endReason = 'time'
-        else if (!text && hasOrdered && silentMs > NOTHING_MORE_MS) endReason = 'ordered'
-        else if (!text && silentMs > NOBODY_THERE_MS) endReason = 'silence'
+        else if (!text && isAllDone && now - startedAt > patienceMs) endReason = 'ordered'
+        else if (!text && now - aloneSince > NOBODY_THERE_MS) endReason = 'silence'
         if (endReason) return
         const hasQuestion = isQuestionHeard.current && newest.current.currentAskId() !== null
         const isFinished = isSettled && quietMs >= pauseAfter(text, hasQuestion)
@@ -120,7 +129,8 @@ export function useCall(chat: ReturnType<typeof useChat>) {
 
     /** True when the user went on speaking after we took their sentence. */
     async function isGoingOn(active: Ear): Promise<boolean> {
-      while (!active.hear().isSettled && !signal.aborted) await sleep(CHECK_EVERY_MS)
+      const givesUpAt = performance.now() + LAST_WORDS_MS
+      while (!active.hear().isSettled && performance.now() < givesUpAt && !signal.aborted) await sleep(CHECK_EVERY_MS)
       return active.hear().text !== ''
     }
 
@@ -209,7 +219,8 @@ export function useCall(chat: ReturnType<typeof useChat>) {
         isQuestionHeard.current = reading === 'whole'
         if (reading === 'partly' && questions.length > 0) setNote(TAP_NOTE)
         if (answer?.isGoodbye && !hasMoreToSay) endReason ??= 'goodbye'
-        hasOrdered = answer !== null && hasPlacedOrder(answer)
+        if (answer && hasPlacedOrder(answer)) isAllDone = true
+        else if (answer?.cards.some((card) => card.type !== 'order')) isAllDone = false
         if (isInterrupted) continue
         await sleep(ECHO_FADES_MS)
         active.startSentence()

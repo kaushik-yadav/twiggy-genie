@@ -1068,7 +1068,8 @@ async def test_thanks_after_an_order_ends_the_talk_without_a_model(genie):
     user = genie()
     placed = await order_dosa(user)
     assert placed.text.endswith("Anything else?")
-    for message in ("No, thank you.", "ok", "that is all"):
+    spoken = ["No, all good.", "Yeah, you can end the call."]
+    for message in ("No, thank you.", "ok", "that is all", *spoken):
         turn = await user.send(message)
         assert turn.text == "Enjoy your food. Bye!"
         assert turn.events[-1] == {"type": "goodbye"}

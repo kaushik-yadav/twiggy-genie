@@ -1,5 +1,4 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useRef } from 'react'
 import { DISHES } from '../art/dishes'
 import { MapPin } from '../art/scenes'
 import { ALL_DISHES } from '../swarm'
@@ -22,11 +21,6 @@ function describe(progress: Progress): { title: string; text: string } {
     }
   }
   return { title: 'dishes fit you', text: 'Genie never shows you the others.' }
-}
-
-interface Props {
-  progress: Progress
-  onMatching: (matching: number) => void
 }
 
 const TILE_LOOK = 'grid aspect-square h-[clamp(8rem,42vh,22rem)] place-items-center overflow-hidden rounded-[18%] max-lg:h-28'
@@ -78,12 +72,8 @@ function Menu({ fitting }: { fitting: string[] }) {
 }
 
 /** The left side while someone signs up. */
-export function Onboarding({ progress, onMatching }: Props) {
+export function Onboarding({ progress }: { progress: Progress }) {
   const fitting = progress.step === 'food' ? progress.fitting : null
-  const latestOnMatching = useRef(onMatching)
-  latestOnMatching.current = onMatching
-  useEffect(() => latestOnMatching.current(fitting ?? 0), [fitting])
-
   const { title, text } = describe(progress)
   return (
     <div className="grid content-center justify-items-center gap-4 text-center max-lg:gap-1">

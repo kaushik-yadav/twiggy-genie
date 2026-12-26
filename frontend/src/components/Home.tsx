@@ -1,28 +1,19 @@
-import { AnimatePresence } from 'motion/react'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ApiError, callApi, describeError } from '../api'
 import { AccountPage } from '../pages/AccountPage'
 import { CartPage } from '../pages/CartPage'
-import { FeedPage } from '../pages/FeedPage'
 import { OrdersPage } from '../pages/OrdersPage'
 import { readSavedScript, saveScript, ScriptContext, type Script } from '../script'
-import { ShopContext } from '../shop'
 import type { Cart, Message, Order, Profile, UsualOrder } from '../types'
 import { useChat } from '../useChat'
-import { describeLimitsKey } from '../useFood'
-import { isFinished, useOrder } from '../useOrder'
+import { useOrder } from '../useOrder'
 import { useQuickCart } from '../useQuickCart'
 import { positionOf, useRoute, type Tab } from '../useRoute'
-import { CartBar } from './CartBar'
-import { Chat, type Wish } from './Chat'
+import { Chat } from './Chat'
 import { AddressDialog, DeliverTo } from './DeliverTo'
 import { Genie } from './Face'
-import { Flights } from './Flights'
-import { MenuSheet } from './MenuSheet'
 import { TabBar, TopTabs } from './Navigation'
-import { ReplaceCart } from './ReplaceCart'
 import { Ticket } from './Ticket'
-import { Toast } from './Toast'
 
 interface Props {
   profile: Profile
@@ -96,9 +87,7 @@ export function Home({ profile, onProfile, onLogOut, onLoggedOut }: Props) {
   const [script, setScript] = useState<Script>(readSavedScript)
   const [isCartLost, setIsCartLost] = useState(false)
   const [isMoving, setIsMoving] = useState(false)
-  const [isFoodFirst, setIsFoodFirst] = useState(false)
-  const [wish, setWish] = useState<Wish | null>(null)
-  const { tab, restaurantId, openTab, openRestaurant, closeRestaurant } = useRoute()
+  const { tab, openTab } = useRoute()
   const before = usePrevious(tab)
 
   const readCart = useCallback(
@@ -152,16 +141,6 @@ export function Home({ profile, onProfile, onLogOut, onLoggedOut }: Props) {
     void chat.send(text)
   }
 
-  function openChatFor(next: Wish): void {
-    openTab('genie')
-    setWish(next)
-  }
-
-  function showTab(next: Tab): void {
-    setIsFoodFirst(false)
-    openTab(next)
-  }
-
   // Asked again for each new chat, because the last one may have changed the usual order.
   const isNewChat = chat.messages.length === 0
   useEffect(() => {
@@ -173,10 +152,6 @@ export function Home({ profile, onProfile, onLogOut, onLoggedOut }: Props) {
 
   const count = cart?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0
   const placedOrder = count === 0 && !isCartLost ? order : null
-  const hasTicket = count > 0 || placedOrder !== null || isCartLost
-  // Empty until the cart is there, because the cart knows the limits of this chat.
-  const limits = cart ? describeLimitsKey(profile, cart) : ''
-  const shop = useMemo(() => ({ cart, quick, isBusy, openRestaurant }), [cart, quick, isBusy, openRestaurant])
   const ticket = {
     cart,
     quick,
@@ -192,14 +167,14 @@ export function Home({ profile, onProfile, onLogOut, onLoggedOut }: Props) {
     profile,
     genieMood: isBusy ? ('thinking' as const) : ('calm' as const),
     hasNews,
-    onTab: showTab,
+    onTab: openTab,
   }
 
   return (
-    <ShopContext value={shop}>
+    <>
       <div className="flex h-dvh flex-col overflow-hidden">
         <header
-          className={`flex items-center gap-2 px-3 py-2 lg:border-b lg:border-line lg:px-6 ${tab === 'home' ? '' : 'max-lg:hidden'}`}
+          className={`flex items-center gap-2 px-3 py-2 lg:border-b lg:border-line lg:px-6 ${isChatOpen && isNewChat ? '' : 'max-lg:hidden'}`}
         >
           <p className="mr-2 flex items-center gap-2.5 text-2xl font-bold tracking-tight max-lg:hidden">
             <Genie className="size-7" /> Twiggy
@@ -208,25 +183,6 @@ export function Home({ profile, onProfile, onLogOut, onLoggedOut }: Props) {
           <TopTabs {...navigation} />
         </header>
         <main className="relative min-h-0 flex-1 overflow-hidden">
-          <Page name="home" open={tab} before={before}>
-            <FeedPage
-              profile={profile}
-              cart={cart}
-              isCartLost={isCartLost}
-              usual={usual}
-              order={order && !isFinished(order) ? order : null}
-              limits={limits}
-              onRetry={loadCart}
-              onAsk={ask}
-              onSpeak={() => openChatFor('speak')}
-              onCall={() => openChatFor('call')}
-              onOpenOrders={() => showTab('orders')}
-              onOpenFood={() => {
-                setIsFoodFirst(true)
-                openTab('account')
-              }}
-            />
-          </Page>
           <Page name="genie" open={tab} before={before}>
             <div className="flex h-full">
               <ScriptContext value={script}>
@@ -235,29 +191,23 @@ export function Home({ profile, onProfile, onLogOut, onLoggedOut }: Props) {
                   usual={usual}
                   chat={chat}
                   cart={cart}
-                  wish={wish}
-                  onWishTaken={() => setWish(null)}
                   onCart={setCart}
                   onNewChat={startNewChat}
-                  onFollow={() => showTab('orders')}
+                  onFollow={() => openTab('orders')}
                   onScript={(chosen) => {
                     setScript(chosen)
                     saveScript(chosen)
                   }}
                 />
               </ScriptContext>
-              <AnimatePresence>
-                {hasTicket && (
-                  <Ticket {...ticket} order={placedOrder} isLanding={isChatOpen && order !== null && !chat.placedOrder} />
-                )}
-              </AnimatePresence>
+              <Ticket {...ticket} order={placedOrder} isLanding={isChatOpen && order !== null && !chat.placedOrder} />
             </div>
           </Page>
           <Page name="orders" open={tab} before={before}>
-            {tab === 'orders' && <OrdersPage orders={orders} error={ordersError} onFindFood={() => showTab('home')} />}
+            {tab === 'orders' && <OrdersPage orders={orders} error={ordersError} isBusy={isBusy} onAsk={ask} />}
           </Page>
           <Page name="cart" open={tab} before={before}>
-            {tab === 'cart' && <CartPage {...ticket} onFindFood={() => showTab('home')} />}
+            {tab === 'cart' && <CartPage {...ticket} onAskGenie={() => openTab('genie')} />}
           </Page>
           <Page name="account" open={tab} before={before}>
             {tab === 'account' && (
@@ -265,7 +215,6 @@ export function Home({ profile, onProfile, onLogOut, onLoggedOut }: Props) {
                 profile={profile}
                 cart={cart}
                 isBusy={isBusy}
-                isFoodFirst={isFoodFirst}
                 onProfile={changeProfile}
                 onCart={setCart}
                 onAddress={() => setIsMoving(true)}
@@ -273,20 +222,10 @@ export function Home({ profile, onProfile, onLogOut, onLoggedOut }: Props) {
               />
             )}
           </Page>
-          {tab === 'home' && (
-            <CartBar
-              className="absolute inset-x-4 bottom-4 max-lg:bottom-8 lg:mx-auto lg:max-w-md"
-              onOpen={() => showTab('cart')}
-            />
-          )}
-          {!restaurantId && <Toast className="absolute inset-x-0 bottom-28" />}
         </main>
         <TabBar {...navigation} />
       </div>
-      <MenuSheet restaurantId={restaurantId} limits={limits} onClose={closeRestaurant} onCart={() => showTab('cart')} />
-      <ReplaceCart />
       {isMoving && <AddressDialog profile={profile} onProfile={changeProfile} onClose={() => setIsMoving(false)} />}
-      {!restaurantId && <Flights />}
-    </ShopContext>
+    </>
   )
 }
