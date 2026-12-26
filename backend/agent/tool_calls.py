@@ -4,8 +4,19 @@ from backend.agent import cards
 from backend.agent.cart_calls import CartCalls
 from backend.agent.guard import is_other_script
 from backend.agent.llm import ToolCall
-from backend.agent.menu_words import find_missing_words, is_from_name, only_names_veg_dishes
-from backend.agent.replies import asks_to_remove, is_vague, wants_another, wants_ideas
+from backend.agent.menu_words import (
+    find_missing_words,
+    is_from_name,
+    names_a_price,
+    only_names_veg_dishes,
+)
+from backend.agent.replies import (
+    asks_to_remove,
+    is_vague,
+    only_points_back,
+    wants_another,
+    wants_ideas,
+)
 from backend.agent.tools import PLACE_ORDER, ToolResult, failed
 from backend.agent.turn import MAX_TOOL_CALLS, is_amount, read_count
 from backend.services.allergens import (
@@ -64,6 +75,8 @@ class ToolCalls(CartCalls):
             result = await self.search(call.arguments)
         elif self.tools.needs_yes(call.name):
             result = await self.hold_action(call.name, call.arguments)
+        elif call.name == "save_limits" and not call.arguments:
+            result = ToolResult(True, {"note": "They named no price, so no limit was saved."})
         elif call.name == "save_limits" and self.is_saved_already(call.arguments):
             result = ToolResult(True, self.cart)
         else:
@@ -76,12 +89,34 @@ class ToolCalls(CartCalls):
         for limit in ("max_price", "max_total"):
             if is_amount(cleaned.get(limit)) and is_from_name(cleaned[limit], self.message):
                 del cleaned[limit]
+        if self.has_invented_price(cleaned):
+            for limit in ("max_price", "max_total"):
+                cleaned.pop(limit, None)
+            if name == "search_restaurants":
+                cleaned["sort_by"] = "price"
         is_veg = cleaned.get("diet") == "veg"
         if is_veg and only_names_veg_dishes([*self.said_before, self.message]):
             del cleaned["diet"]
             if name == "search_restaurants":
                 cleaned["veg_only"] = True
         return cleaned
+
+    def points_at_nothing(self) -> bool:
+        """'Make it two' as the very first message, with an empty cart."""
+        is_first = not self.said_before and not self.items_before
+        return is_first and only_points_back(self.message)
+
+    def has_invented_price(self, arguments: dict) -> bool:
+        """'Not too expensive' names no price, so a number for it would be a guess."""
+        prices = [arguments.get(name) for name in ("max_price", "max_total")]
+        new = [price for price in prices if is_amount(price) and not self.is_known_price(price)]
+        if self.price_limit is not None:
+            # A share of the limit they set, as for two portions.
+            return False
+        return bool(new) and not names_a_price([*self.said_before, self.message])
+
+    def is_known_price(self, price: int) -> bool:
+        return price in (self.price_limit, self.dish_limit)
 
     def find_doubt(self, arguments: dict) -> ToolResult | None:
         """Stop an allergy nobody named, once. The model may insist, as words can be unusual."""
@@ -123,7 +158,8 @@ class ToolCalls(CartCalls):
         if arguments.get("max_price") is None and order_limit is not None:
             # The search only knows a price per dish, and one dish cannot cost more than the order.
             arguments["max_price"] = order_limit
-        if self.can_ask and not arguments.get("query") and is_vague(self.message):
+        if self.can_ask and (is_vague(self.message) or self.points_at_nothing()):
+            # Also when the model made up a cuisine or a price by itself.
             message = "Their message has nothing to search on. Call ask_user."
             return failed("NOTHING_TO_SEARCH", message)
         result = await self.use_tool("search_restaurants", arguments)

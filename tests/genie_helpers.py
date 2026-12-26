@@ -20,13 +20,11 @@ class ScriptedModel:
         reply = self.replies.pop(0)
         text = reply if isinstance(reply, str) else ""
         calls = [] if isinstance(reply, str) else reply
-        if text:
-            yield text
         tool_calls = [
             ToolCall(f"call-{number}", name, arguments)
             for number, (name, arguments) in enumerate(calls)
         ]
-        yield ModelReply(text, tool_calls, "scripted", raw=[])
+        return ModelReply(text, tool_calls, "scripted", raw=[])
 
     def everything_shown(self) -> str:
         """All text and tool definitions sent to the model."""

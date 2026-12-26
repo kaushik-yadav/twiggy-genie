@@ -119,8 +119,7 @@ def test_two_turns_at_once_never_mix_their_users(sign_up, play):
         async def __call__(self, request):
             has_added = any("D0001" in str(vars(entry)) for entry in request.entries)
             self.replies = ["Added."] if has_added else [[ADD_DOSA]]
-            async for part in super().__call__(request):
-                yield part
+            return await super().__call__(request)
 
     model = AddOneDosa()
     with pytest.MonkeyPatch.context() as patch:
@@ -213,8 +212,7 @@ def test_a_turn_holds_no_database_connection(sign_up, play, monkeypatch):
 
     async def watched(self, request):
         held.append(engine.pool.checkedout())
-        async for part in original(self, request):
-            yield part
+        return await original(self, request)
 
     monkeypatch.setattr(ScriptedModel, "__call__", watched)
     play("Hello")
@@ -400,10 +398,9 @@ def test_the_cost_of_a_turn_is_recorded(sign_up, play, db, own_site_counters, mo
     original = model.__class__.__call__
 
     async def costly(self, request):
-        async for part in original(self, request):
-            if not isinstance(part, str):
-                part.cost_microdollars = 450
-            yield part
+        reply = await original(self, request)
+        reply.cost_microdollars = 450
+        return reply
 
     monkeypatch.setattr(ScriptedModel, "__call__", costly)
     send(client, "hi")

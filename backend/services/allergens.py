@@ -62,16 +62,17 @@ NOT_MISSPELLED = set(
     "custard finish flavour floor ground hakka handle kadai khana makhani mangwa manner pasta "
     "read ready salty spell".split()
 )
-# Too short to compare letter by letter.
+# Too short to compare letter by letter, or also close to another allergen.
 SHORT_TYPOS = {
     "eg": "egg", "egs": "egg", "ege": "egg", "eeg": "egg", "agg": "egg", "fsh": "fish",
-    "fihs": "fish", "pnut": "peanut", "ghii": "dairy", "gee": "dairy", "mlk": "dairy",
-    "mik": "dairy", "tofoo": "soy", "soi": "soy", "wht": "gluten",
+    "fihs": "fish", "pnut": "peanut", "pinut": "peanut", "penut": "peanut",
+    "ghii": "dairy", "gee": "dairy", "mlk": "dairy", "mik": "dairy",
+    "tofoo": "soy", "soi": "soy", "wht": "gluten",
 }  # fmt: skip
 # Foods with a name close to an allergen, which mean only themselves.
 OTHER_FOODS = set(
-    "chana chawal curry dhania kesar mango matar palak peach ragi rajma shell sweet "
-    "tamarind".split()
+    "burger chana chawal curry cutlery dhania halwa kaddu kesar lauki mango matar milet millet "
+    "palak peach pizza ragi rajma salad shell sushi sweet tamarind tamato".split()
 )
 # They stand before 'allergy' without naming a food.
 ALLERGY_ADJECTIVES = set(
@@ -111,6 +112,8 @@ def look_up_misspelled(word: str) -> set[str]:
     singular = word.removesuffix("free").removesuffix("s")
     if len(singular) < 5 or is_another_food(singular):
         return set()
+    if singular in SHORT_TYPOS:
+        return {SHORT_TYPOS[singular]}
     similar = get_close_matches(singular, WORD_INDEX, n=3, cutoff=SPELLING_MATCH_SCORE)
     return {allergen for match in similar for allergen in WORD_INDEX[match]}
 

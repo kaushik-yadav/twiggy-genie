@@ -4,13 +4,12 @@ import json
 import re
 
 from backend.agent import cards
-from backend.agent.dish_wishes import find_dishes_to_remove, find_spice_limit
+from backend.agent.dish_wishes import find_dishes_to_remove, find_spice_limit, wants_swap
 from backend.agent.guard import find_problem, names_health
 from backend.agent.llm import (
     Message,
     ModelReply,
     ModelRequest,
-    ModelUnavailable,
     ToolOutput,
     drop_broken_characters,
 )
@@ -195,13 +194,7 @@ class ModelTurn(ToolCalls):
         return self.tools.list_for_model(self.can_ask, self.is_call)
 
     async def ask_once(self, offered_tools: list[dict]) -> ModelReply:
-        """Wait for the whole reply, because it is checked before anyone sees it."""
-        request = ModelRequest(INSTRUCTIONS, list(self.entries), offered_tools)
-        reply = None
-        async for part in self.ask(request):
-            reply = part if isinstance(part, ModelReply) else reply
-        if reply is None:
-            raise ModelUnavailable
+        reply = await self.ask(ModelRequest(INSTRUCTIONS, list(self.entries), offered_tools))
         reply.text = drop_broken_characters(reply.text)
         for call in reply.tool_calls:
             call.arguments = drop_broken_characters(call.arguments)
@@ -216,6 +209,8 @@ class ModelTurn(ToolCalls):
         is_pointing = points_at_choices(answer) and not self.found.similar_names
         if (claims_options(answer) or is_pointing) and not self.cards:
             return NO_OPTIONS_NOTE
+        if wants_swap(self.message) and not self.cards and self.list_milder_mains():
+            return f"The user did not see that answer.{self.point_at_milder()} Swap to one of them."
         problem = find_problem(answer, self.known_status())
         if problem:
             return f"The user did not see that answer. {problem} Answer again, only about food."
@@ -264,6 +259,7 @@ class ModelTurn(ToolCalls):
             state += "\nReply in simple spoken Hindi, in Devanagari letters this time. Keep the "
             state += "names of dishes and restaurants as they are."
         state += self.explain_wish()
+        state += await self.look_for_milder()
         missed = find_missed_allergies(self.message, self.cart.get("applied_allergens", []), [])
         named = [name for name in missed if is_said_to_avoid(name, [self.message])]
         if named:
@@ -307,3 +303,16 @@ class ModelTurn(ToolCalls):
         text = f"\nThey want something less spicy. Only a dish with spice {self.spice_limit} or "
         text += f"less is that: search with max_spice {self.spice_limit}. If nothing fits, say "
         return text + "that there is nothing milder. Never call another dish milder."
+
+    async def look_for_milder(self) -> str:
+        """Code reads the menu for a swap, because the model often gave up without looking."""
+        restaurant_id = self.cart.get("restaurant_id")
+        is_possible = self.spice_limit is not None and self.spice_limit >= 0
+        if not (is_possible and restaurant_id and wants_swap(self.message)):
+            return ""
+        if restaurant_id not in self.found.menus_read:
+            await self.use_tool("get_menu", {"restaurant_id": restaurant_id})
+        if self.list_milder_mains():
+            return f"\nThe menu of that restaurant is read already.{self.point_at_milder()}"
+        text = "\nNo main dish of that restaurant is milder. Say so, then search the others with "
+        return text + "max_spice and show what fits with offer_dishes. Leave the cart alone."

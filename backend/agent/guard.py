@@ -56,7 +56,7 @@ def remove_fake_notes(message: str) -> str:
     return FAKE_NOTE.sub(" ", message)
 
 
-def split_sentences(text: str) -> list[str]:
+def split_lower_sentences(text: str) -> list[str]:
     return re.split(r"(?<=[.!?।])\s+|\n+", text.lower())
 
 
@@ -73,7 +73,7 @@ def is_claimed(match: re.Match, may_be_conditional: bool) -> bool:
 def claims(pattern: re.Pattern, text: str, may_be_conditional: bool = True) -> bool:
     return any(
         is_claimed(match, may_be_conditional)
-        for sentence in split_sentences(text)
+        for sentence in split_lower_sentences(text)
         if not sentence.rstrip().endswith("?")
         for match in pattern.finditer(sentence)
     )

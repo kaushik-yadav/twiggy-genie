@@ -418,3 +418,29 @@ def test_filters_that_cannot_match_are_explained(sign_up, filters, expected):
     result = search(sign_up(city="Bengaluru"), **filters)
     assert result["restaurants"] == []
     assert expected in result["note"]
+
+
+@pytest.mark.parametrize(
+    "query", ["I am not vegetarian, butter chicken", "gulab jamun not too sweet", "not veg, dosa"]
+)
+def test_a_harmless_not_forbids_nothing(sign_up, query):
+    limits = search(sign_up(city="Bengaluru"), query=query)["applied_limits"]
+    assert (limits["diets"], limits["allergens"], limits["warnings"]) == (["nonveg"], [], [])
+
+
+@pytest.mark.parametrize("query", ["no cutlery, masala dosa", "mungfali se allergy hai, dosa"])
+def test_words_that_are_no_food_give_no_warning(sign_up, query):
+    limits = search(sign_up(city="Bengaluru"), query=query)["applied_limits"]
+    assert limits["warnings"] == []
+    assert limits["allergens"] == (["peanut"] if "allergy" in query else [])
+
+
+@pytest.mark.parametrize("query", ["dosa not from Chaat Hub 1", "except Chaat Hub 1, dosa"])
+def test_an_unwanted_restaurant_is_left_out(sign_up, query):
+    names = [row["name"] for row in search(sign_up(city="Bengaluru"), query=query)["restaurants"]]
+    assert names and "Chaat Hub 1" not in names
+
+
+def test_a_negative_about_the_dish_keeps_the_restaurant(sign_up):
+    result = search(sign_up(city="Bengaluru"), query="not spicy dosa from Chaat Hub 1")
+    assert [row["name"] for row in result["restaurants"]] == ["Chaat Hub 1"]

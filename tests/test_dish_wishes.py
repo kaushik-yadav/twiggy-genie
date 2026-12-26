@@ -5,13 +5,25 @@ import pytest
 from backend.agent.cart_warnings import translate_warning
 from backend.agent.dish_wishes import (
     drop_false_mild,
+    drop_other_foods,
     find_dish_elsewhere,
     find_dishes_to_remove,
+    find_fuller_name,
+    find_missing_dish,
     find_spice_limit,
     is_same_dish,
 )
-from backend.agent.menu_words import find_missing_words, find_restaurants
-from backend.agent.replies import asks_open_question, is_vague, only_clears, points_at_choices
+from backend.agent.menu_words import find_missing_words, find_restaurants, names_a_price
+from backend.agent.phrases import find_language
+from backend.agent.replies import (
+    asks_open_question,
+    claims_options,
+    is_vague,
+    only_clears,
+    only_points_back,
+    points_at_choices,
+    read_new_count,
+)
 from backend.models import utc_now
 from backend.services.allergens import normalise_allergens
 from backend.services.simulator import describe_arrival
@@ -204,8 +216,12 @@ def test_finds_what_a_dish_is_missing():
         ("kuch accha khana chahiye", True),
         ("kuch accha khilao", True),
         ("I'm hungry, order me some food", True),
+        ("hi, something nice please", True),
+        ("bhai kuch accha sa khila do", True),
+        ("hey give me something good", True),
         ("something spicy", False),
         ("something nice under 300", False),
+        ("suggest something nice", False),
         ("surprise me", False),
         ("yes please", False),
     ],
@@ -219,3 +235,119 @@ def test_a_swap_does_not_want_the_same_dish():
     assert is_same_dish("swap the paneer for something less spicy", regular, [large])
     assert not is_same_dish("make it less spicy", regular, [large])
     assert not is_same_dish("something less spicy", {"name": "Dal Makhani"}, [large])
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "No chicken biryani fits, but choose from these North Indian chicken dishes.",
+            "No chicken biryani fits.",
+        ),
+        ("Here are three chicken dishes.", ""),
+        (
+            "Rogan Josh from Dosa Co 25 is a rich pick.",
+            "Rogan Josh from Dosa Co 25 is a rich pick.",
+        ),
+        ("These avoid peanuts and dairy.", "These avoid peanuts and dairy."),
+        ("Prawn curry contains shellfish.", "Prawn curry contains shellfish."),
+        ("Paneer biryani and dosa aren't here.", "Paneer biryani and dosa aren't here."),
+    ],
+)
+def test_only_foods_on_the_cards_are_promised(text, expected):
+    shown = [{"name": "Rogan Josh (Large)", "restaurant_name": "Dosa Co 25"}]
+    assert drop_other_foods(text, shown) == expected
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["cancel kar do", "nahi, bas itna hi", "isko hata do", "paneer hata do", "order cancel karo",
+     "thoda sasta dikhao", "aur sasta", "dono mangwa do", "yes order kar do"],
+)  # fmt: skip
+def test_short_hinglish_is_hinglish(message):
+    assert find_language([message], "hinglish") == "hinglish"
+
+
+@pytest.mark.parametrize("message", ["make it two", "do you have dosa", "remove the dal, please"])
+def test_english_in_a_hinglish_chat_stays_english(message):
+    assert find_language(["ek dosa mangwa do", message], "hinglish") == "english"
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("under 300", True),
+        ("teen sau tak", True),
+        ("less than two hundred", True),
+        ("not too expensive", False),
+        ("two of these from Chaat Hub 1", False),
+        ("a dosa from Spice Point 50", False),
+    ],
+)
+def test_knows_when_a_price_was_named(message, expected):
+    assert names_a_price([message]) == expected
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("make it two", True),
+        ("the same again please", True),
+        ("isko do kar do", True),
+        ("two dosas", False),
+        ("make it spicy", False),
+    ],
+)
+def test_knows_a_message_that_only_points_back(message, expected):
+    assert only_points_back(message) == expected
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("isko do kar do", 2),
+        ("make it two", 2),
+        ("teen kar do", 3),
+        ("wait, make it 3", 3),
+        ("दो कर दो", 2),
+        ("isko kar do", None),
+        ("order kar do", None),
+        ("cancel kar do", None),
+        ("haan kar do", None),
+        ("make it spicy", None),
+    ],
+)
+def test_reads_a_new_count(message, expected):
+    assert read_new_count(message) == expected
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("remove the biryani", "biryani"),
+        ("remove the dosa", ""),
+        ("remove it, i want biryani", ""),
+        ("hata do", ""),
+    ],
+)
+def test_knows_when_the_dish_to_remove_is_not_there(message, expected):
+    assert find_missing_dish(message, [{"name": "Masala Dosa (Large)"}]) == expected
+
+
+@pytest.mark.parametrize(
+    ("message", "dish", "expected"),
+    [
+        ("one mysore masala dosa", "Masala Dosa (Combo)", "Mysore Masala Dosa"),
+        ("two mysore masala dosas", "Masala Dosa", "Mysore Masala Dosa"),
+        ("one mysore masala dosa", "Mysore Masala Dosa (Large)", ""),
+        ("one masala dosa", "Masala Dosa (Large)", ""),
+        ("a mysore masala dosa and a masala dosa", "Masala Dosa", ""),
+    ],
+)
+def test_a_longer_dish_name_is_another_dish(message, dish, expected):
+    assert find_fuller_name(message, {"name": dish}) == expected
+
+
+def test_an_offer_in_words_needs_cards():
+    assert claims_options("I can offer a chicken kathi roll or butter chicken instead.")
+    assert not claims_options("I can only help with food.")

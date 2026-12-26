@@ -14,7 +14,9 @@ from backend.agent.replies import (
     exact_words,
     is_side_question,
     is_weak_yes,
+    only_points_back,
     read_goodbye,
+    read_new_count,
     read_reply,
 )
 from backend.agent.tools import PLACE_ORDER
@@ -76,6 +78,8 @@ class GenieTurn(AfterYes, ModelTurn):
             return
         if reply == "yes":
             await self.carry_out(pending)
+        elif await self.change_count(message, pending):
+            return
         if not self.finished:
             await self.let_model_act()
         is_aside = self.was_refused or is_side_question(message)
@@ -92,7 +96,8 @@ class GenieTurn(AfterYes, ModelTurn):
         offers = [card for card in last["cards"] if card["type"] == "offer"]
         if offers and len(offers[-1]["dishes"]) > 1:
             self.asked = True
-            await self.say(self.phrases.get("which_one"))
+            was_told = last["text"] == self.phrases.get("which_one")
+            await self.say(self.phrases.get("which_one_or_none" if was_told else "which_one"))
             await self.show(offers[-1])
             return True
         is_open = self.chat.asked_last_turn and asks_open_question(last["text"])
@@ -167,6 +172,23 @@ class GenieTurn(AfterYes, ModelTurn):
             self.finished = True
             await self.say(preview.error_message)
         return True
+
+    async def change_count(self, message: str, pending: dict | None) -> bool:
+        """'Isko do kar do' for the one dish in the cart. The model often took it for a yes."""
+        count = read_new_count(message)
+        is_about_order = not pending or pending["action"] == PLACE_ORDER
+        was_offered = any(card["type"] == "offer" for card in self.last_answer()["cards"])
+        if not (count and only_points_back(message) and is_about_order) or was_offered:
+            return False
+        await self.load_cart()
+        items = self.cart["items"]
+        if len(items) != 1 or items[0]["quantity"] == count:
+            return False
+        arguments = {"dish_id": items[0]["dish_id"], "quantity": count}
+        if not (await self.update_cart_item(arguments)).ok:
+            # The model explains why, for example a price limit.
+            return False
+        return (await self.preview_order({})).ok
 
     async def cancel_latest_order(self) -> bool:
         """Answer 'cancel it' from the real order. False when it is about the cart."""

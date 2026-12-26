@@ -132,6 +132,7 @@ CLAIMS_OPTIONS = re.compile(
     r"\b(?:here (?:are|is)|i(?: have|['’]ve)? (?:found|picked)|these are)\b"
     r"[^.!?]{0,60}\b(?:options?|dishes|choices|picks|ideas|alternatives)\b"
     r"|\b(?:yeh|ye|yahan)\b[^.!?]{0,40}\boptions?\b[^.!?]{0,20}\bhain\b"
+    r"|\bi can (?:offer|suggest|show)\b"
 )
 # "Did you mean one of these?" with nothing to choose from.
 POINTS_AT_CHOICES = re.compile(
@@ -265,7 +266,17 @@ VAGUE_WISHES = set(
 )
 VAGUE_FILLERS = set(
     "i im am a the some to eat want need would like get order me for kuch sa si chahiye khaana "
-    "mujhe do de lagi hai mangwa mangao khilao khila khilado कुछ मुझे चाहिए लगी है सा दो".split()
+    "mujhe do de lagi hai mangwa mangao khilao khila khilado give send bring please can "
+    "could you u we us really very so today tonight now have hi hii hey hello yo namaste genie "
+    "good morning evening afternoon bhai yaar ji main hum aaj abhi na re arre bas ek one meal "
+    "कुछ मुझे चाहिए लगी है सा दो".split()
+)
+
+
+# 'Make it two' needs something before it that 'it' can mean.
+POINTING_WORDS = set(
+    "make it this that these those them the same again double two three four one more of 2 3 4 x "
+    "isko ise yeh wahi do teen kar karo dono और दो इसे".split()
 )
 
 
@@ -292,6 +303,30 @@ def is_vague(message: str) -> bool:
     """'Something nice' has nothing to search on. 'You choose' does want an answer."""
     words = set(exact_words(message)) - POLITE_WORDS
     return bool(words & VAGUE_WISHES) and words <= VAGUE_WISHES | VAGUE_FILLERS
+
+
+COUNTS = {
+    "two": 2, "2": 2, "do": 2, "dono": 2, "दो": 2, "three": 3, "3": 3, "teen": 3,
+    "तीन": 3, "four": 4, "4": 4, "chaar": 4, "char": 4, "चार": 4,
+}  # fmt: skip
+# 'Isko do kar do' is 'make it two'. In 'isko kar do' the 'do' only means 'please'.
+NEW_COUNT = re.compile(
+    r"\b(?:make|do) (?:it|this|that|them) (?P<english>\w+)"
+    r"|(?:\b(?:isko|ise|inko|usko|yeh|ye|wo|woh) )?\b(?P<hinglish>\w+) (?:kar|karo|kardo|bana)\b"
+    r"|(?P<hindi>दो|तीन|चार) (?:कर|बना)"
+)
+
+
+def read_new_count(message: str) -> int | None:
+    """How many they want now of the one dish in the cart."""
+    match = NEW_COUNT.search(" ".join(exact_words(message)))
+    word = next((word for word in match.groups() if word), "") if match else ""
+    return COUNTS.get(word)
+
+
+def only_points_back(message: str) -> bool:
+    words = set(exact_words(message)) - POLITE_WORDS
+    return bool(words) and words <= POINTING_WORDS
 
 
 def wants_ideas(message: str) -> bool:

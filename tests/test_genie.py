@@ -10,7 +10,6 @@ from backend.agent.llm import (
     ModelReply,
     ModelRequest,
     ModelUnavailable,
-    TextRestart,
     ask_model,
     ask_openai,
 )
@@ -238,7 +237,9 @@ async def test_a_cart_is_not_replaced_for_a_dish_above_the_price_limit(genie):
     user = genie()
     menu = ("get_menu", {"restaurant_id": "R007"})
     add = ("add_to_cart", {"dish_id": "D0151", "quantity": 50, "replace_cart": True})
-    await user.send("a dosa", [ADD_DOSA], [("preview_order", {"note": "Good", "max_total": 400})])
+    await user.send(
+        "a dosa under 400", [ADD_DOSA], [("preview_order", {"note": "Good", "max_total": 400})]
+    )
     turn = await user.send("50 rasmalai", [menu, add], "That is above your limit.")
     assert card_types(turn) == []
     assert user.chat.pending is None
@@ -281,7 +282,7 @@ async def test_dishes_above_the_price_limit_cannot_be_offered(genie):
     costly = next(dish["dish_id"] for dish in dishes if dish["price"] > limit)
     cheap_search[1]["max_price"] = limit
     offer = ("offer_dishes", {"message": "Try this", "dish_ids": [costly]})
-    turn = await user.send("something cheap", [cheap_search, menu, offer], "Sorry.")
+    turn = await user.send("dosa under Rs 100", [cheap_search, menu, offer], "Sorry.")
     assert card_types(turn) == []
     assert "Above the user's limit" in turn.model.everything_shown()
 
@@ -404,28 +405,23 @@ async def test_bad_calls_do_not_break_the_turn(genie):
 async def test_when_no_model_answers_the_user_is_told(genie):
     async def broken(request: ModelRequest):
         raise ModelUnavailable
-        yield
 
     broken.replies = []
     turn = await genie().send("a dosa", model=broken)
     assert "try again" in turn.text
 
 
-async def test_the_backup_model_replaces_a_half_sent_reply(monkeypatch):
-    async def fails_halfway(request):
-        yield "I will"
+async def test_the_backup_model_answers_when_the_first_fails(monkeypatch):
+    async def fails(request):
         raise RuntimeError("connection lost")
 
     async def backup(request):
-        yield "Hello"
-        yield ModelReply("Hello", [], "gemini")
+        return ModelReply("Hello", [], "gemini")
 
-    monkeypatch.setattr("backend.agent.llm.ask_openai", fails_halfway)
+    monkeypatch.setattr("backend.agent.llm.ask_openai", fails)
     monkeypatch.setattr("backend.agent.llm.ask_gemini", backup)
-    parts = [part async for part in ask_model(ModelRequest("", []))]
-    assert parts[0] == "I will"
-    assert isinstance(parts[1], TextRestart)
-    assert parts[2] == "Hello"
+    reply = await ask_model(ModelRequest("", []))
+    assert (reply.text, reply.provider) == ("Hello", "gemini")
 
 
 async def test_restaurant_descriptions_never_reach_the_model(genie, db):
@@ -462,7 +458,7 @@ async def test_the_price_limit_counts_every_portion_offered(genie):
     offer = {"message": "Try this", "dish_ids": [price["dish_id"]]}
     for_two = ("offer_dishes", {**offer, "portions": 2})
     for_one = ("offer_dishes", {**offer, "portions": 1})
-    turn = await user.send("dinner for two", [save, menu, for_two], [for_one])
+    turn = await user.send("dinner for two under Rs 400", [save, menu, for_two], [for_one])
     assert card_types(turn) == ["offer"]
     assert "for 2 portions" in turn.model.everything_shown()
 
@@ -521,7 +517,9 @@ async def test_a_limit_for_one_dish_is_not_a_limit_for_all_portions(genie):
     search = ("search_restaurants", {"max_price": dish["price"]})
     menu = ("get_menu", {"restaurant_id": "R001"})
     offer = {"message": "Try this", "dish_ids": [dish["dish_id"]], "portions": 3}
-    turn = await user.send("three of them", [save, search, menu, ("offer_dishes", offer)])
+    turn = await user.send(
+        "three of them under Rs 900", [save, search, menu, ("offer_dishes", offer)]
+    )
     assert card_types(turn) == ["offer"]
 
 
@@ -575,7 +573,7 @@ async def test_a_changed_cart_is_always_shown_or_said(genie):
     turn = await user.send("make it three and something sweet", [more], "No sweets here.")
     assert card_types(turn) == ["preview"]
     more = ("update_cart_item", {"dish_id": "D0001", "quantity": 4})
-    turn = await user.send("make it four", [more], "I can add a sweet too.")
+    turn = await user.send("make it four, my friends came", [more], "I can add a sweet too.")
     assert "Your cart now has 4 x " in turn.text
     assert turn.cards == []
     fewer = ("update_cart_item", {"dish_id": "D0001", "quantity": 1})
@@ -696,7 +694,9 @@ async def test_no_single_dish_above_the_price_limit_enters_the_cart(genie):
     )
     save = ("save_limits", {"max_total": 2 * price})
     three = ("add_to_cart", {"dish_id": "D0001", "quantity": 3, "exclude_allergens": ["soy"]})
-    turn = await user.send("three dosas, no soy", [save, menu, three], "Too expensive.")
+    turn = await user.send(
+        "three dosas, no soy, under Rs 700", [save, menu, three], "Too expensive."
+    )
     assert "The cart did not change" in turn.model.everything_shown()
     cart = await user.call("view_cart")
     assert (cart["items"], cart["applied_allergens"]) == ([], ["soy"])
@@ -726,7 +726,7 @@ async def test_a_cart_above_the_limit_is_called_out(genie):
     first, second = [dish for dish in dishes if dish["can_order"]][:2]
     save = ("save_limits", {"max_total": max(first["price"], second["price"])})
     adds = [("add_to_cart", {"dish_id": dish["dish_id"]}) for dish in (first, second)]
-    turn = await user.send("both of these", [save], adds, "Added.")
+    turn = await user.send("both of these under Rs 400", [save], adds, "Added.")
     assert "above your limit" in turn.text
 
 
@@ -1247,10 +1247,9 @@ async def test_a_late_model_reply_gets_a_second_try(monkeypatch):
 
     monkeypatch.setattr("backend.agent.llm.LATE_SECONDS", 0.05)
     monkeypatch.setattr("backend.agent.llm.read_reply", read_reply)
-    parts = [part async for part in ask_openai(ModelRequest("", []))]
-    assert parts[0] == "Second"
+    reply = await ask_openai(ModelRequest("", []))
     # Both tries are paid for.
-    assert parts[1].cost_microdollars == 10
+    assert (reply.text, reply.cost_microdollars) == ("Second", 10)
 
 
 async def test_a_failed_reply_is_not_tried_again_beside_the_backup(monkeypatch):
@@ -1259,7 +1258,7 @@ async def test_a_failed_reply_is_not_tried_again_beside_the_backup(monkeypatch):
 
     monkeypatch.setattr("backend.agent.llm.read_reply", fail)
     with pytest.raises(RuntimeError):
-        [part async for part in ask_openai(ModelRequest("", []))]
+        await ask_openai(ModelRequest("", []))
 
 
 TADKA_MENU = ("get_menu", {"restaurant_id": "R073"})
@@ -1280,16 +1279,22 @@ async def test_less_spicy_never_becomes_a_dish_with_the_same_spice(genie):
     )
     assert "only spice 0 or less fits" in turn.model.everything_shown()
     assert [item["dish_id"] for item in turn.cards[0]["cart"]["items"]] == ["D1809"]
-    assert turn.text == "A milder dish."
+    assert turn.text == "A milder dish.\n\nThe total goes up from Rs 272 to Rs 341."
 
 
 async def test_a_search_for_less_spicy_gets_the_limit_from_code(genie):
     user = genie()
     await user.send("kadai paneer", [KADAI_PANEER], [PREVIEW])
     search = ("search_restaurants", {"query": "paneer", "max_spice": 5, "min_spice": 4})
-    turn = await user.send("something less spicy instead of this", [search], "Which one?")
-    assert turn.found.dishes
-    assert all(dish["spice_level"] <= 3 for dish in turn.found.dishes.values())
+    turn = await user.send("something less spicy instead of this", [search], "Which one?", "Sorry.")
+    sent = [call for call in turn.steps if call["tool"] == "search_restaurants"]
+    assert sent and turn.found.sources
+    searched = [
+        dish
+        for dish_id, dish in turn.found.dishes.items()
+        if "restaurants" in turn.found.sources[dish_id]
+    ]
+    assert searched and all(dish["spice_level"] <= 3 for dish in searched)
 
 
 async def test_a_swap_looks_at_the_same_restaurant_first(genie):
@@ -1300,9 +1305,151 @@ async def test_a_swap_looks_at_the_same_restaurant_first(genie):
     dish_id = found["restaurants"][0]["top_dishes"][0]["dish_id"]
     offer = ("offer_dishes", {"message": "Nothing milder there.", "dish_ids": [dish_id]})
     message = "swap the paneer for something less spicy"
+    turn = await user.send(message, [search], [offer], [offer])
+    assert "Their restaurant has milder dishes too. These fit: 1. Dal" in (
+        turn.model.everything_shown()
+    )
+    assert card_types(turn) == ["offer"]
+
+
+async def test_a_milder_wish_needs_the_menu_of_the_same_restaurant(genie):
+    user = genie()
+    await user.send("paneer", [BUTTER_MASALA], [PREVIEW])
+    found = await user.call("search_restaurants", query="idli", max_spice=0)
+    dish_id = found["restaurants"][0]["top_dishes"][0]["dish_id"]
+    search = ("search_restaurants", {"query": "idli"})
+    offer = ("offer_dishes", {"message": "Milder.", "dish_ids": [dish_id]})
+    message = "i want something less spicy than this"
     turn = await user.send(message, [search], [offer], [TADKA_MENU], [offer])
     assert "you have not read its menu" in turn.model.everything_shown()
-    assert card_types(turn) == ["offer"]
+
+
+async def test_plain_rice_does_not_replace_a_curry(genie):
+    user = genie()
+    await user.send("paneer", [BUTTER_MASALA], [PREVIEW])
+    rice = ("add_to_cart", {"dish_id": "D1806"})
+    message = "swap the paneer for something less spicy"
+    dal = ("add_to_cart", {"dish_id": "D1809"})
+    remove = {"dish_id": "D1819", "quantity": 0, "show_order_note": "Dal is milder."}
+    swap = [dal, ("update_cart_item", remove)]
+    turn = await user.send(message, [TADKA_MENU, rice], "Nothing close is milder.", swap)
+    shown = turn.model.everything_shown()
+    assert "does not replace their dish" in shown and "These fit: 1. Dal Makhani (Regular)" in shown
+    assert "Nothing close is milder" not in turn.text
+    assert [item["dish_id"] for item in turn.cards[0]["cart"]["items"]] == ["D1809"]
+
+
+async def test_rice_is_not_offered_in_place_of_a_curry(genie):
+    user = genie()
+    await user.send("dal", [("add_to_cart", {"dish_id": "D1807"})], [PREVIEW])
+    found = {}
+    for query in ("jeera rice", "dal makhani"):
+        body = await user.call("search_restaurants", query=query, max_spice=0)
+        found[query] = [dish for row in body["restaurants"] for dish in row["top_dishes"]]
+    searches = [("search_restaurants", {"query": query}) for query in found]
+    ids = [found["jeera rice"][0]["dish_id"], found["dal makhani"][0]["dish_id"]]
+    offer = ("offer_dishes", {"message": "Milder ones.", "dish_ids": ids})
+    turn = await user.send("swap the dal for something less spicy", searches, [offer])
+    names = [dish["name"] for dish in turn.cards[0]["dishes"]]
+    assert names and not any("Rice" in name for name in names)
+
+
+async def test_a_new_wish_replaces_the_order_nobody_said_yes_to(genie):
+    user = genie()
+    await user.send("a curry", [BUTTER_MASALA], [PREVIEW])
+    spicy = ("add_to_cart", {**KADAI_PANEER[1], "show_order_note": "This one is hot."})
+    turn = await user.send("kuch teekha mangwa do", [spicy])
+    assert [item["dish_id"] for item in turn.cards[0]["cart"]["items"]] == ["D1815"]
+    assert turn.cards[0]["removed"] == ["1 x Paneer Butter Masala (Large)"]
+
+
+async def test_a_dish_they_add_stays_beside_the_first(genie):
+    user = genie()
+    await user.send("a curry", [BUTTER_MASALA], [PREVIEW])
+    turn = await user.send("also something spicy", [KADAI_PANEER], [PREVIEW])
+    assert len(turn.cards[0]["cart"]["items"]) == 2
+
+
+async def test_a_new_count_is_never_taken_for_a_yes(genie):
+    user = genie()
+    await user.send("a dosa", [ADD_DOSA], [PREVIEW])
+    turn = await user.send("isko do kar do")
+    assert turn.cards[0]["cart"]["items"][0]["quantity"] == 2
+    # With more words the model reads it, and code checks what it did.
+    three = ("update_cart_item", {"dish_id": "D0001", "quantity": 3})
+    turn = await user.send("wait, make it three", [PREVIEW], [three], [PREVIEW])
+    assert "named a new number of portions" in turn.model.everything_shown()
+    assert turn.cards[0]["cart"]["items"][0]["quantity"] == 3
+
+
+async def test_only_the_dish_they_name_is_removed(genie):
+    user = genie()
+    await user.send("a dosa", [ADD_DOSA], [PREVIEW])
+    remove = ("update_cart_item", {"dish_id": "D0001", "quantity": 0})
+    turn = await user.send("remove the biryani", [remove], "There is no biryani in your cart.")
+    assert "no biryani in the cart" in turn.model.everything_shown()
+    assert len((await user.call("view_cart"))["items"]) == 1
+
+
+async def test_a_mysore_masala_dosa_is_not_a_masala_dosa(genie):
+    user = genie()
+    plain = await user.call("search_restaurants", query="masala dosa")
+    dishes = [dish for row in plain["restaurants"] for dish in row["top_dishes"]]
+    dosa = next(dish for dish in dishes if dish["name"].startswith("Masala Dosa"))
+    search = ("search_restaurants", {"query": "masala dosa"})
+    add = ("add_to_cart", {"dish_id": dosa["dish_id"]})
+    turn = await user.send("one mysore masala dosa", [search], [add], "It is not there.")
+    assert "They asked for Mysore Masala Dosa" in turn.model.everything_shown()
+    assert (await user.call("view_cart"))["items"] == []
+
+
+async def test_paneer_is_not_swapped_for_mutton(genie):
+    user = genie()
+    await user.send("kadai paneer", [KADAI_PANEER], [PREVIEW])
+    menu = await user.call("get_menu", restaurant_id="R073")
+    meat = next(dish for dish in menu["dishes"] if dish["name"].startswith("Rogan Josh"))
+    swap = ("add_to_cart", {"dish_id": meat["dish_id"]})
+    message = "swap the paneer for something less spicy"
+    turn = await user.send(message, [swap], "Sorry.", "Nothing fits.")
+    shown = turn.model.everything_shown()
+    assert "this one is not. Pick a vegetarian one. These fit: 1. Paneer Butter Masala" in shown
+    assert "Paneer" in (await user.call("view_cart"))["items"][0]["name"]
+
+
+async def test_make_it_two_with_nothing_before_it_asks(genie):
+    ask = ("ask_user", {"question": "Two of which dish?"})
+    guess = ("search_restaurants", {"query": "dabeli"})
+    turn = await genie().send("make it two", [guess], [ask])
+    assert (turn.text, turn.steps) == ("Two of which dish?", [])
+
+
+async def test_a_dish_that_was_not_found_is_always_said(genie):
+    user = genie(allergens=["egg"], city="Chennai")
+    exact = ("search_restaurants", {"query": "egg fried rice"})
+    others = ("search_restaurants", {"query": "veg hakka noodles"})
+    found = await user.call("search_restaurants", query="veg hakka noodles")
+    ids = [found["restaurants"][0]["top_dishes"][0]["dish_id"]]
+    offer = ("offer_dishes", {"message": "Here are egg fried rice dishes.", "dish_ids": ids})
+    turn = await user.send("egg fried rice please", [exact], [others], [offer])
+    assert turn.text == "I couldn't find exactly that for you, but these come close."
+
+
+async def test_no_price_limit_is_made_up(genie):
+    user = genie()
+    search = ("search_restaurants", {"query": "paneer", "max_price": 300})
+    calls = [("save_limits", {"max_total": 300}), search]
+    await user.send("paneer, not too expensive", calls, [BUTTER_MASALA], [PREVIEW])
+    cart = await user.call("view_cart")
+    assert (cart["max_total"], cart["warnings"]) == (None, [])
+    turn = await user.send("make it two")
+    assert turn.cards[0]["warnings"] == []
+
+
+async def test_a_vague_wish_is_not_filled_in_by_the_model(genie):
+    ask = ("ask_user", {"question": "What are you in the mood for?", "choices": ["Dosa", "Thali"]})
+    guess = ("search_restaurants", {"cuisine": "Chinese"})
+    turn = await genie().send("hi, something nice please", [guess], [ask])
+    assert (card_types(turn), turn.steps) == (["question"], [])
 
 
 async def test_nothing_is_milder_than_no_spice(genie):
@@ -1326,9 +1473,9 @@ async def test_a_yes_to_several_dishes_asks_which_one(genie):
     menu = ("get_menu", {"restaurant_id": "R001"})
     offer = {"message": "Some ideas.", "dish_ids": ["D0001", "D0005"], "portions": 1}
     await user.send("south indian ideas", [menu, ("offer_dishes", offer)])
-    for _ in range(2):
+    for expected in ("Which one?", "Tap the one you want"):
         turn = await user.send("yes")
-        assert turn.text == "Which one?"
+        assert turn.text.startswith(expected)
         assert card_types(turn) == ["offer"]
     assert (await user.call("view_cart"))["items"] == []
 

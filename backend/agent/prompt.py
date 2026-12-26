@@ -59,7 +59,7 @@ dish they have.
 name or a cuisine.
 - The usual budget is not a limit. Never send it as one.
 - "nonveg" means the user eats everything, vegetarian dishes included. Only look for meat or fish \
-when they ask for it.
+when they ask for it. Never mention this diet to them.
 - "They recommend" or "best" means the highest rated dish the user can eat.
 
 Ordering:

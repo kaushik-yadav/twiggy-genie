@@ -1,11 +1,17 @@
 import re
 import secrets
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
 from backend.agent import cards
-from backend.agent.dish_wishes import drop_false_mild
+from backend.agent.dish_wishes import (
+    drop_false_mild,
+    drop_other_foods,
+    is_poor_swap,
+    kind_of,
+    list_named,
+)
 from backend.agent.found_dishes import FoundDishes
 from backend.agent.guard import find_problem
 from backend.agent.llm import Entry, Message, ModelReply, ModelRequest, ask_model
@@ -24,7 +30,7 @@ CART_TOOLS = {
 
 
 Emit = Callable[[dict], Awaitable[None]]
-AskModel = Callable[[ModelRequest], AsyncIterator[object]]
+AskModel = Callable[[ModelRequest], Awaitable[ModelReply]]
 FindFoodPart = Callable[[str, str], Awaitable[Scope]]
 
 
@@ -96,6 +102,8 @@ class Turn:
         self.tracked_order: dict | None = None
         # Set when they want something less spicy than what they have.
         self.spice_limit: int | None = None
+        self.was_pointed_home = False
+        self.was_told_count = False
         self.removed_ids: set[str] = set()
         self.cart: dict = {"items": []}
         self.items_before: list[dict] = []
@@ -265,6 +273,34 @@ class Turn:
             return False
         return dish is None or dish["spice_level"] > self.spice_limit
 
+    def list_milder_mains(self) -> list[dict]:
+        """Dishes seen from the restaurant in the cart that can replace the one they have."""
+        if self.spice_limit is None or not self.items_before:
+            return []
+        kinds = {kind_of(item) for item in self.items_before}
+        milder = [
+            dish
+            for dish in self.found.dishes.values()
+            if dish["restaurant_name"] == self.cart.get("restaurant_name")
+            and not self.is_too_spicy(dish)
+            and not is_poor_swap(self.message, dish, self.items_before)
+            and kind_of(dish) not in kinds
+        ]
+        milder = [dish for dish in milder if not self.turns_into_meat(dish)]
+        return sorted(milder, key=lambda dish: -dish["rating"])[:3]
+
+    def turns_into_meat(self, dish: dict) -> bool:
+        """Mutton in place of paneer is no swap that anyone expects."""
+        if self.spice_limit is None or not self.items_before or dish["veg_type"] == "veg":
+            return False
+        seen = [self.found.dishes.get(item["dish_id"]) for item in self.items_before]
+        was_vegetarian = all(before and before["veg_type"] == "veg" for before in seen)
+        return was_vegetarian and not list_named(self.message, [dish])
+
+    def point_at_milder(self) -> str:
+        fitting = self.list_milder_mains()
+        return f" These fit: {cards.list_dishes(fitting)}." if fitting else ""
+
     def explain_spice(self) -> str:
         if self.spice_limit < 0:
             return "Their dish has spice 0 already, so nothing is milder. Tell them, and stop."
@@ -272,5 +308,8 @@ class Turn:
         message += f"Search with max_spice {self.spice_limit}. If nothing fits, say so."
         return message
 
-    def keep_true_spice(self, text: str, dishes: list[dict]) -> str:
+    def keep_true(self, text: str, dishes: list[dict]) -> str:
+        """Only what is right about these dishes. The cart may be named beside them."""
+        cart = {"name": "", "restaurant_name": self.cart.get("restaurant_name")}
+        text = drop_other_foods(text, [*dishes, *self.items_before, *self.cart["items"], cart])
         return drop_false_mild(text, dishes, self.spice_limit)

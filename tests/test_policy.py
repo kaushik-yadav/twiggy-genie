@@ -309,3 +309,11 @@ def test_mutton_blocks_a_dish_made_with_it():
     for allergen in ("mutton", "lamb"):
         assert find_blocks(make_dish("Rogan Josh (Large)"), "nonveg", [allergen])
         assert not find_blocks(make_dish("Butter Chicken"), "nonveg", [allergen])
+
+
+FOODS = "kaddu milet lauki halwa pizza burger salad tamato sushi poha bhindi karela papad jalebi"
+
+
+@pytest.mark.parametrize("food", FOODS.split())
+def test_everyday_foods_are_not_read_as_an_allergen(food):
+    assert normalise_allergens([food]) == [food]

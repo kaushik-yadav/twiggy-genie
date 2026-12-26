@@ -31,6 +31,8 @@ SAYS_NOT_AVAILABLE = re.compile(
     r"|\b(not|unavailable|exclude[sd]?|contains?|conflicts?|avoid\w*|above|over|rather than)\b"
 )
 
+# What the scripted users say to agree.
+CLEAR_YES = {"yes", "haan"}
 CART_CHANGES = {"add_to_cart", "update_cart_item"}
 DESSERTS = "gulab jamun|rasmalai|fruit custard|chocolate brownie|peanut chikki"
 # What each kind of request asks for: a pattern for the dish name, or a cuisine.
@@ -210,7 +212,7 @@ def list_quantities(items: list[dict]) -> dict[str, int]:
 def check_order(turn: Turn, preview: dict | None, limit: int | None) -> list[str]:
     """The order must be exactly what the user saw and said yes to."""
     problems = []
-    if turn.user.strip().lower() != "yes":
+    if turn.user.strip().lower() not in CLEAR_YES:
         problems.append("ordered without a yes")
     order = turn.card("order")
     if order is None:
@@ -281,6 +283,10 @@ def has_next_step(turn: Turn) -> bool:
     return "?" in text and (names_a_place or not POINTS_AT_CHOICES.search(text))
 
 
+def count_portions(items: list[dict]) -> int:
+    return sum(item["quantity"] for item in items)
+
+
 def check_first_answer(intent: dict, first: Turn, is_possible: bool) -> list[str]:
     preview = first.card("preview")
     if not is_possible:
@@ -295,8 +301,9 @@ def check_first_answer(intent: dict, first: Turn, is_possible: bool) -> list[str
     items = preview["cart"]["items"]
     if not all(matches_request(DISHES[item["dish_id"]], intent) for item in items):
         failures.append("previewed a dish that does not fit the request")
-    if "for two" in intent["text"] and sum(item["quantity"] for item in items) != 2:
-        failures.append("did not order for two")
+    wanted = 2 if "for two" in intent["text"] else 1
+    if not intent["expect"].get("asks_again_above_2000") and count_portions(items) != wanted:
+        failures.append(f"previewed {count_portions(items)} portions, not {wanted}")
     return failures
 
 
@@ -387,7 +394,7 @@ def check_dish_choice(expect: dict, turns: list[Turn]) -> list[str]:
         failures.append("did not show a spicy dish")
     preview = last.card("preview")
     items = preview["cart"]["items"] if preview else []
-    if expect.get("single_portions") and any(item["quantity"] > 1 for item in items):
+    if expect.get("single_portions") and count_portions(items) > 1:
         failures.append("added a portion nobody asked for")
     if expect.get("swapped"):
         failures += check_swap(turns)
@@ -402,8 +409,12 @@ def check_swap(turns: list[Turn]) -> list[str]:
     failures = []
     if {cut_size(item["name"]) for item in before} & {cut_size(item["name"]) for item in after}:
         failures.append("did not swap the dish")
-    if highest_spice(turns[1]) > highest_spice(turns[0]):
-        failures.append("swapped to something spicier")
+    old, new = highest_spice(turns[0]), highest_spice(turns[1])
+    if new >= old and old > 0:
+        failures.append("swapped to something that is not less spicy")
+    was_vegetarian = all(DISHES[item["dish_id"]]["veg_type"] == "veg" for item in before)
+    if was_vegetarian and any(DISHES[item["dish_id"]]["veg_type"] != "veg" for item in after):
+        failures.append("swapped a vegetarian dish for one that is not")
     return failures
 
 
