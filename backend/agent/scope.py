@@ -111,8 +111,7 @@ def find_left_out_limits(scope: Scope) -> dict:
     if not scope.text and not AVOIDS.search(text):
         # 'Tell me a joke about eggs' names no limit.
         return {}
-    known = [*WORDS_BY_ALLERGEN, "sesame", "mustard"]
-    allergens = [name for name in normalise_allergens([text]) if name in known]
+    allergens = [name for name in normalise_allergens([text]) if name in WORDS_BY_ALLERGEN]
     named = {DIET_WORDS[word] for word in split_words(text) if word in DIET_WORDS}
     diets = [diet for diet in STRICTEST_DIETS if diet in named]
     amounts = [int(number) for number in list_amounts(text)] if PRICE_WORDS.search(text) else []

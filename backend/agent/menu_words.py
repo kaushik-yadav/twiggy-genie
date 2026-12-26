@@ -37,6 +37,10 @@ def load_restaurant_names() -> frozenset[str]:
     return frozenset(place["name"].lower() for place in restaurants)
 
 
+def is_restaurant_name(choice: str) -> bool:
+    return choice.strip().lower() in load_restaurant_names()
+
+
 def is_on_menu(choice: str) -> bool:
     known = load_menu_words() | CHOICE_WORDS
     return all(word in known or word.isdigit() for word in split_words(choice))

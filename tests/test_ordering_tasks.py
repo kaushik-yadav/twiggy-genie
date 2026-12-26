@@ -245,6 +245,42 @@ async def test_words_that_are_not_food_are_not_saved_as_allergies(open_user):
         assert (await user.call("view_cart"))["applied_allergens"] == []
 
 
+@pytest.mark.parametrize(
+    ("query", "allergen"),
+    [
+        ("paneer, no garlic", "garlic"),
+        ("noodles without sesame", "sesame"),
+        ("chaat, no msg", "msg"),
+        ("dosa, allergic to mustard", "mustard"),
+        ("kiwi allergy, a dosa", "kiwi"),
+        ("dosa, allergic to kiwis", "kiwi"),
+        ("rice, allergic to mussels, no cutlery", "shellfish"),
+    ],
+)
+async def test_every_food_to_avoid_in_a_search_is_saved(open_user, query, allergen):
+    async with open_user() as user:
+        found = await user.call("search_restaurants", query=query)
+        assert allergen in found["note"].replace("tree nut", "tree_nut")
+        assert (await user.call("view_cart"))["applied_allergens"] == [allergen]
+
+
+@pytest.mark.parametrize("query", ["pure veg biryani", "pure-veg food", "Pure vegetarian thali"])
+async def test_pure_veg_is_saved_for_the_whole_order(open_user, query):
+    async with open_user() as user:
+        await user.call("search_restaurants", query=query)
+        assert (await user.call("view_cart"))["applied_diets"] == ["veg"]
+        assert (await user.error("add_to_cart", dish_id=CHICKEN_DISH))["code"] == "DIET_CONFLICT"
+
+
+async def test_a_restaurant_id_may_come_with_a_dish(open_user):
+    async with open_user() as user:
+        right = DISHES[VEG_DISH]["restaurant_id"]
+        error = await user.error("add_to_cart", dish_id=VEG_DISH, restaurant_id="R002")
+        assert error["code"] == "WRONG_RESTAURANT"
+        cart = await user.call("add_to_cart", dish_id=VEG_DISH, restaurant_id=right.lower())
+        assert cart["items"][0]["spice_level"] == DISHES[VEG_DISH]["spice_level"]
+
+
 async def test_allergies_named_in_chat_are_capped(open_user):
     async with open_user() as user:
         for start in (0, 20):

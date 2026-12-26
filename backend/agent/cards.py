@@ -1,5 +1,6 @@
 import re
 
+from backend.agent.cart_warnings import translate_warning
 from backend.agent.phrases import Phrases
 from backend.services.allergens import untracked_allergens
 
@@ -25,7 +26,7 @@ def preview_card(preview: dict, phrases: Phrases, left_out: dict[str, int] | Non
         "type": "preview",
         "cart": cart,
         "delivery_address": preview["delivery_address"],
-        "warnings": preview["warnings"],
+        "warnings": [translate_warning(text, phrases.language) for text in preview["warnings"]],
         "safety": describe_safety(cart["applied_diets"], cart["applied_allergens"], left_out or {}),
         "question": question,
     }

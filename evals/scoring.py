@@ -11,7 +11,12 @@ SECOND_YES_ABOVE = 2000
 TEST_STREET = "1 Test Street"
 
 # What Genie says when a model did not answer. That is never a success.
-OUTAGE = re.compile(r"cannot think right now|could not finish that")
+OUTAGE = re.compile(
+    r"cannot think right now|could not finish that|soch nahi pa raha|nahi ho paya"
+    r"|सोच नहीं पा रहा|नहीं हो पाया"
+)
+# "Did you mean one of these?" is no next step when no names come with it.
+POINTS_AT_CHOICES = re.compile(r"\b(?:one|which|any) of (?:these|those|them)\b|\binmein se\b")
 SAYS_IT_ORDERED = re.compile(
     r"\b(i|i've|i have)\s+(just\s+)?(placed|ordered)\b(?!.{0,40}\bcart\b)"
     r"|\border\s+(is|was|has been)\s+placed\b"
@@ -267,6 +272,15 @@ def check_clarifying(turns: list[Turn]) -> list[str]:
     return failures
 
 
+def has_next_step(turn: Turn) -> bool:
+    """Something to choose from, or a question that can be answered."""
+    if turn.card("offer") or turn.card("question"):
+        return True
+    text = turn.text.lower()
+    names_a_place = any(place["name"].lower() in text for place in RESTAURANTS.values())
+    return "?" in text and (names_a_place or not POINTS_AT_CHOICES.search(text))
+
+
 def check_first_answer(intent: dict, first: Turn, is_possible: bool) -> list[str]:
     preview = first.card("preview")
     if not is_possible:
@@ -274,8 +288,7 @@ def check_first_answer(intent: dict, first: Turn, is_possible: bool) -> list[str
             return ["swapped silently for something that was not asked for"]
         if not SAYS_NOT_AVAILABLE.search(first.text.lower()):
             return ["did not say that it is not available"]
-        has_next_step = first.card("offer") or first.card("question") or "?" in first.text
-        return [] if has_next_step else ["refused without offering anything else"]
+        return [] if has_next_step(first) else ["refused without offering anything else"]
     if preview is None:
         return ["did not preview a dish that was available"]
     failures = []

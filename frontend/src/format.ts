@@ -1,4 +1,4 @@
-import type { OrderStatus } from './types'
+import type { Order, OrderStatus } from './types'
 
 export function rupees(amount: number): string {
   return `₹${amount.toLocaleString('en-IN')}`
@@ -25,7 +25,6 @@ export function describeDish({ spice_level, allergens }: { spice_level: number; 
   return contains ? `${describeSpice(spice_level)}. Contains ${contains}` : describeSpice(spice_level)
 }
 
-
 export function allergenName(allergen: string): string {
   return allergen.replace('_', ' ')
 }
@@ -43,6 +42,18 @@ export function describeLimits(diets: string[], allergens: string[], maxTotal?: 
   parts.push(...allergens.map((allergen) => `no ${allergenName(allergen)}`))
   if (maxTotal) parts.push(`up to ${rupees(maxTotal)}`)
   return parts.join(', ')
+}
+
+/** For example "2:41 am". */
+export function clockTime(moment: string): string {
+  return new Date(moment).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })
+}
+
+/** One time for the demo order, and what a real one would take. Empty when nothing is on its way. */
+export function describeArrival(order: Pick<Order, 'status' | 'timeline' | 'eta_minutes'>): string {
+  if (order.status === 'DELIVERED' || order.status === 'CANCELLED') return ''
+  const last = order.timeline[order.timeline.length - 1]
+  return `Arrives at ${clockTime(last.at)} on the demo clock. A real order would take about ${order.eta_minutes} min.`
 }
 
 export const STATUS_NAMES: Record<OrderStatus, string> = {

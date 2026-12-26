@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field
 
 from backend.geo import distance_km
-from backend.models import Address, Cart, Order, Restaurant, User, utc_now
+from backend.models import Address, Cart, CartItem, Order, Restaurant, User, utc_now
 from backend.services.carts import (
     cart_eta,
     cart_total,
@@ -26,7 +26,7 @@ from backend.services.orders import (
 )
 from backend.services.policy import FoodLimits, combine_limits, find_label_gaps
 from backend.services.search_notes import write_search_note
-from backend.services.simulator import CANCELLABLE_STAGES, TRACKING_NOTE, stage_at, stage_times
+from backend.services.simulator import CANCELLABLE_STAGES, describe_arrival, stage_at, stage_times
 
 DISHES_PER_RESTAURANT = 5
 
@@ -199,10 +199,14 @@ class CartLine(BaseModel):
     line_total: Rupees
 
 
+class CartDish(CartLine):
+    spice_level: int = Field(description="From 0 to 5. 1 or less is mild")
+
+
 class CartOutput(BaseModel):
     restaurant_id: str | None
     restaurant_name: str | None
-    items: list[CartLine]
+    items: list[CartDish]
     total: Rupees
     eta_minutes: int | None
     distance_km: float | None
@@ -274,6 +278,11 @@ def show_line(dish_id: str, name: str, quantity: int, unit_price: int) -> CartLi
     )
 
 
+def show_cart_dish(item: CartItem) -> CartDish:
+    line = show_line(item.dish_id, item.dish.name, item.quantity, item.dish.price)
+    return CartDish(**line.model_dump(), spice_level=item.dish.spice_level)
+
+
 def measure_distance(restaurant: Restaurant, address: Address) -> float:
     return round(distance_to_user(restaurant, address), 1)
 
@@ -285,10 +294,7 @@ def show_cart(user: User, cart: Cart) -> CartOutput:
     return CartOutput(
         restaurant_id=cart.restaurant.id if has_items else None,
         restaurant_name=cart.restaurant.name if has_items else None,
-        items=[
-            show_line(item.dish_id, item.dish.name, item.quantity, item.dish.price)
-            for item in cart.items
-        ],
+        items=[show_cart_dish(item) for item in cart.items],
         total=cart_total(cart),
         eta_minutes=cart_eta(cart, user) if can_deliver else None,
         distance_km=measure_distance(cart.restaurant, user.address) if can_deliver else None,
@@ -343,7 +349,7 @@ def show_order(order: Order) -> OrderOutput:
         cancelled_at=order.cancelled_at,
         can_cancel=status in CANCELLABLE_STAGES,
         timeline=timeline,
-        tracking_note=TRACKING_NOTE,
+        tracking_note=describe_arrival(order.placed_at, order.cancelled_at, now),
     )
 
 

@@ -18,6 +18,7 @@ from backend.services.catalogue import (
     find_all_blocks,
     get_menu,
     search_restaurants,
+    tidy_query,
 )
 from backend.services.policy import (
     Block,
@@ -179,7 +180,7 @@ def start_new_chat(db: Session, user: User) -> Cart:
 
 def describes_the_user(result: SearchResult, filters: SearchFilters) -> bool:
     """'Veg biryani' describes one dish, but 'vegetarian' or 'veg food' describes the user."""
-    says_vegetarian = re.search(r"(?<!non)(?<!non[\s-])vegetarian", filters.query.lower())
+    says_vegetarian = re.search(r"(?<!non)(?<!non[\s-])vegetarian", tidy_query(filters.query))
     names_a_dish = result.meaning.menu_words or result.meaning.unknown_words
     return bool(says_vegetarian or not names_a_dish)
 
@@ -279,11 +280,14 @@ def add_to_cart(
     diet: str | None = None,
     exclude_allergens: list[str] = (),
     replace_cart: bool = False,
+    restaurant_id: str | None = None,
 ) -> Cart:
     """Add a dish only after every safety check passes."""
     if quantity < 1:
         raise TwiggyError("INVALID_QUANTITY", "Quantity must be at least 1.")
     check_quantity(quantity)
+    if restaurant_id is not None:
+        check_restaurant(find_dish(db, dish_id), restaurant_id)
     cart = get_cart(db, user, lock=True)
     add_limits(cart, [diet] if diet else [], exclude_allergens)
     try:
@@ -296,14 +300,25 @@ def add_to_cart(
     return cart
 
 
+def find_dish(db: Session, dish_id: str) -> Dish:
+    dish = db.get(Dish, dish_id.strip().upper())
+    if dish is None:
+        raise TwiggyError("DISH_NOT_FOUND", f"No dish has id {dish_id}. Search for it first.", 404)
+    return dish
+
+
+def check_restaurant(dish: Dish, restaurant_id: str) -> None:
+    """A dish id is enough. A restaurant sent with it must be the right one."""
+    if dish.restaurant_id != restaurant_id.strip().upper():
+        message = f"Dish {dish.id} is from restaurant {dish.restaurant_id}, not {restaurant_id}."
+        raise TwiggyError("WRONG_RESTAURANT", message, 409)
+
+
 def put_dish_in_cart(
     db: Session, user: User, cart: Cart, dish_id: str, quantity: int, replace_cart: bool
 ) -> None:
     """Change a locked cart. Every check comes before the first change."""
-    dish = db.get(Dish, dish_id.strip().upper())
-    if dish is None:
-        raise TwiggyError("DISH_NOT_FOUND", f"No dish has id {dish_id}. Search for it first.", 404)
-
+    dish = find_dish(db, dish_id)
     raise_first_block(find_all_blocks(dish, user, combine_limits(user, cart)))
 
     if cart.items and cart.restaurant_id != dish.restaurant_id:

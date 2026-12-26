@@ -3,7 +3,7 @@ import { motion } from 'motion/react'
 import { FoodArt } from '../components/FoodArt'
 import { Route } from '../components/Route'
 import { Button, Notice } from '../components/ui'
-import { rupees, STATUS_NAMES } from '../format'
+import { describeArrival, rupees, STATUS_NAMES } from '../format'
 import type { Order } from '../types'
 import { isFinished, useOrder } from '../useOrder'
 
@@ -24,6 +24,7 @@ function describeDay(moment: string): string {
 /** The order that is on its way, followed live. */
 function LiveOrder({ order: first }: { order: Order }) {
   const order = useOrder(first)
+  const arrival = describeArrival(order)
   const reached = order.timeline.filter((stage) => stage.reached).length
   const distance = order.distance_km ? `, ${order.distance_km} km away` : ''
   return (
@@ -41,7 +42,7 @@ function LiveOrder({ order: first }: { order: Order }) {
         <Route
           progress={(reached - 1) / (order.timeline.length - 1)}
           from={`${order.restaurant_name}${distance}`}
-          to={order.status === 'DELIVERED' ? 'Your door' : `Your door, about ${order.eta_minutes} min`}
+          to="Your door"
         />
       )}
       <div className="flex items-center gap-4">
@@ -53,7 +54,7 @@ function LiveOrder({ order: first }: { order: Order }) {
           </span>
         </p>
       </div>
-      <p className="text-[0.95rem] text-soft">Demo clock: delivery takes 5 minutes.</p>
+      {arrival && <p className="text-[0.95rem] text-soft">{arrival}</p>}
     </li>
   )
 }

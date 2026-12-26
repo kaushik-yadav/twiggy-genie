@@ -38,6 +38,27 @@ PHRASES = {
     "added": ("Good choice.", "Badhiya choice."),
     "some_options": ("Here are some options.", "Yeh kuch options hain."),
     "good_match": ("This one looks good.", "Yeh wala badhiya rahega."),
+    "which_one": ("Which one?", "Kaunsa wala?"),
+    "one_restaurant": (
+        "One order comes from one restaurant, so a dish from another one replaces your cart from "
+        "{old}. I will ask you first.",
+        "Ek order ek hi restaurant se hota hai, isliye doosre restaurant ki dish aapke {old} wale "
+        "cart ki jagah aayegi. Pehle main aapse poochhunga.",
+    ),
+    "only_elsewhere": (
+        "{dish} is not at {old}, and one order comes from one restaurant. Pick it if you want to "
+        "replace your cart. I will ask you first.",
+        "{dish} {old} mein nahi hai, aur ek order ek hi restaurant se hota hai. Cart badalna ho to "
+        "ise chuniye. Pehle main aapse poochhunga.",
+    ),
+    "cannot_think": (
+        "I cannot think right now. Please try again in a moment.",
+        "Abhi main soch nahi pa raha. Thodi der mein phir koshish kijiye.",
+    ),
+    "could_not_finish": (
+        "Sorry, I could not finish that. Could you say it another way?",
+        "Maaf kijiye, yeh nahi ho paya. Doosre tarike se bolenge?",
+    ),
     "what_to_eat": ("What do you feel like eating?", "Kya khana chahenge?"),
     "order_placed": (
         "Done! Your order from {restaurant} is placed.",
@@ -171,6 +192,13 @@ HINDI_PHRASES = {
     "added": "बढ़िया चुनाव।",
     "some_options": "ये कुछ ऑप्शन हैं।",
     "good_match": "यह वाला बढ़िया रहेगा।",
+    "which_one": "कौन सा वाला?",
+    "one_restaurant": "एक ऑर्डर एक ही रेस्टोरेंट से होता है, इसलिए दूसरे रेस्टोरेंट की डिश आपके "
+    "{old} वाले कार्ट की जगह आएगी। पहले मैं आपसे पूछूँगा।",
+    "only_elsewhere": "{dish} {old} में नहीं है, और एक ऑर्डर एक ही रेस्टोरेंट से होता है। कार्ट "
+    "बदलना हो तो इसे चुनिए। पहले मैं आपसे पूछूँगा।",
+    "cannot_think": "अभी मैं सोच नहीं पा रहा। थोड़ी देर में फिर कोशिश कीजिए।",
+    "could_not_finish": "माफ़ कीजिए, यह नहीं हो पाया। दूसरे तरीके से बोलेंगे?",
     "what_to_eat": "क्या खाना चाहेंगे?",
     "order_placed": "हो गया! {restaurant} से आपका ऑर्डर प्लेस हो गया।",
     "anything_else": "और कुछ चाहिए?",
