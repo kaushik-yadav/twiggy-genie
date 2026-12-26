@@ -15,6 +15,7 @@ def write_search_note(result: SearchResult) -> str | None:
     else:
         notes = [explain_missing_dish(result), explain_ignored_limits(result)]
     notes.append(explain_avoided_foods(result))
+    notes.append(explain_only_dish(result))
     return " ".join(note for note in notes if note) or None
 
 
@@ -41,6 +42,16 @@ def explain_ignored_limits(result: SearchResult) -> str | None:
             "max_price, max_eta_minutes, min_spice and max_spice."
         )
     return None
+
+
+def explain_only_dish(result: SearchResult) -> str | None:
+    """Without this, three restaurants with the same dish look like three ideas."""
+    if not result.only_dish:
+        return None
+    return (
+        f"{result.only_dish} is the only dish that fits this search. All results are sizes of it. "
+        "Say so, and name the diet, allergy or price that rules out the others."
+    )
 
 
 def explain_avoided_foods(result: SearchResult) -> str | None:

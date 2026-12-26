@@ -3,6 +3,7 @@ import re
 import pytest
 from google.genai import types
 
+from backend.agent import cards
 from backend.agent.llm import (
     OPENAI_PRICE,
     Message,
@@ -194,8 +195,51 @@ def test_spoken_ways_to_ask_again(message):
         ("कुछ मीठा दिखाओ", True),
         ("get me a light jain lunch", False),
         ("something spicy under 300", False),
+        ("Show me something spicy under 300", True),
+        ("300 ke andar kuch dikhao", True),
+        ("show my cart", False),
+        ("hungry, 2 masala dosas please", False),
         ("order from Dosa House 41, whatever they recommend", False),
     ],
 )
 def test_which_wishes_get_options_first(message, expected):
     assert wants_ideas(message) == expected
+
+
+OFFERED = [
+    {"dish_id": "D1", "name": "Paneer Tikka", "rating": 4.9, "eta_minutes": 50, "price": 200},
+    {"dish_id": "D2", "name": "Masala Dosa", "rating": 4.1, "eta_minutes": 20, "price": 100},
+    {"dish_id": "D3", "name": "Pav Bhaji", "rating": 3.9, "eta_minutes": 40, "price": 100},
+]
+
+
+def test_offered_dishes_say_what_they_are_best_at():
+    dishes = cards.name_strengths(cards.rank_dishes(OFFERED))
+    assert [(dish["dish_id"], dish["best_at"]) for dish in dishes] == [
+        ("D2", ["Fastest"]),
+        ("D1", ["Top rated"]),
+        ("D3", []),
+    ]
+
+
+def test_ideas_are_different_dishes():
+    names = ["Pav Bhaji (Large)", "Pav Bhaji (Combo)", "Masala Dosa", "Pav Bhaji"]
+    dishes = [{"dish_id": name, "name": name} for name in names]
+    picked = cards.pick_different(dishes, 3)
+    assert [dish["name"] for dish in picked] == [names[0], names[2], names[1]]
+
+
+@pytest.mark.parametrize(
+    ("message", "dish_id"),
+    [
+        ("Number 2, Masala Dosa", "D2"),
+        ("Number 1, Masala Dosa", None),
+        ("Number 9, Masala Dosa", None),
+        ("Number 2, Masala Dosa and a poem", None),
+        ("number 2", None),
+    ],
+)
+def test_only_the_exact_words_of_a_button_pick_a_dish(message, dish_id):
+    picked = cards.find_tapped_dish(message, {"dishes": OFFERED})
+    assert (picked or {}).get("dish_id") == dish_id
+    assert cards.find_tapped_dish(message, None) is None

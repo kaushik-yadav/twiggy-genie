@@ -1,10 +1,12 @@
 import { Check, ChevronDown, CircleX } from 'lucide-react'
 import { motion } from 'motion/react'
+import { useRef } from 'react'
 import { languageOf, withRupeeSign } from '../format'
 import { useWriter } from '../script'
 import type { Cart, Message, Step } from '../types'
 import { CardView } from './CardView'
 import { Genie } from './Face'
+import { SpokenText } from './SpokenText'
 import { Notice } from './ui'
 
 function StepLine({ step }: { step: Step }) {
@@ -43,9 +45,27 @@ function WorkingLine({ steps }: { steps: Step[] }) {
   const running = steps.filter((step) => step.ok === undefined).at(-1)
   const label = running ? withRupeeSign(running.label) : steps.length > 0 ? 'Choosing what to say' : 'Reading your message'
   return (
-    <motion.p key={label} className="shimmer w-fit" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}>
-      {label}
-    </motion.p>
+    <div className="grid gap-3">
+      <motion.p key={label} className="shimmer w-fit" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}>
+        {label}
+      </motion.p>
+      {running?.tool.startsWith('search') && <SiftingDots />}
+    </div>
+  )
+}
+
+/** Dishes passing by while Genie looks through them. */
+function SiftingDots() {
+  return (
+    <div className="grid w-fit grid-cols-[repeat(28,1fr)] gap-1.5" aria-hidden="true">
+      {Array.from({ length: 84 }, (_, index) => (
+        <span
+          key={index}
+          className="sifting size-1.5 rounded-full bg-text"
+          style={{ animationDelay: `${(index % 28) * 45 + ((index * 37) % 11) * 40}ms` }}
+        />
+      ))}
+    </div>
   )
 }
 
@@ -59,6 +79,8 @@ interface Props {
 
 export function ChatMessage({ message, isLatest, isBusy, cart, onReply }: Props) {
   const write = useWriter()
+  // Only an answer that was written while the page watched is played.
+  const isLive = useRef(isLatest && isBusy).current
   if (message.role === 'user') {
     return (
       <motion.p
@@ -74,14 +96,16 @@ export function ChatMessage({ message, isLatest, isBusy, cart, onReply }: Props)
   }
   const isWorking = isLatest && isBusy
   return (
-    <article className="grid grid-cols-[2rem_minmax(0,1fr)] gap-3">
+    <article
+      data-latest-offer={(isLatest && message.cards.some((card) => card.type === 'offer')) || undefined}
+      className="grid grid-cols-[2rem_minmax(0,1fr)] gap-3">
       <Genie mood={isWorking ? 'thinking' : 'calm'} className="size-8" />
       <div className="grid min-h-8 content-start gap-3 pt-0.5">
         <span className="sr-only">Genie: </span>
         {isWorking && !message.text && <WorkingLine steps={message.steps} />}
         {message.text && (
           <p className="whitespace-pre-line" lang={languageOf(write(message.text))}>
-            {withRupeeSign(write(message.text))}
+            <SpokenText text={withRupeeSign(write(message.text))} isLive={isLive} />
           </p>
         )}
         {message.cards.map((card, position) => (

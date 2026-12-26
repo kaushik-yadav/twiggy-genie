@@ -3,7 +3,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
-from backend.models import Cart, Order, Restaurant, User, utc_now
+from backend.geo import distance_km
+from backend.models import Address, Cart, Order, Restaurant, User, utc_now
 from backend.services.carts import (
     cart_eta,
     cart_total,
@@ -11,7 +12,12 @@ from backend.services.carts import (
     list_cart_problems,
     list_cart_warnings,
 )
-from backend.services.catalogue import DishView, RestaurantResult, SearchResult
+from backend.services.catalogue import (
+    DishView,
+    RestaurantResult,
+    SearchResult,
+    distance_to_user,
+)
 from backend.services.orders import (
     SECOND_CONFIRMATION_ABOVE,
     PlaceResult,
@@ -83,6 +89,11 @@ class SearchOutput(BaseModel):
     applied_limits: AppliedLimits
     total_restaurants: int = Field(description="All matches, before the limit is applied")
     restaurants: list[RestaurantMatch]
+    fitting_dishes: int = Field(description="Results that fit, counting every size and restaurant")
+    only_dish: str | None = Field(description="Set when every dish that fits is the same dish")
+    unsafe_dishes: dict[str, int] = Field(
+        description="Dishes that fit the search but not an allergy or the diet, each counted once"
+    )
     note: str | None = Field(description="Parts of the query that had no effect, and what to do")
     left_out_dishes: dict[str, int] = Field(
         description="How many matching dishes were left out, for each reason"
@@ -157,6 +168,9 @@ def show_search(user: User, result: SearchResult) -> SearchOutput:
         applied_limits=limits,
         total_restaurants=result.total_restaurants,
         restaurants=[show_restaurant_match(item) for item in result.restaurants],
+        fitting_dishes=result.fitting_dishes,
+        only_dish=result.only_dish,
+        unsafe_dishes=result.unsafe_dishes,
         note=write_search_note(result),
         left_out_dishes=result.left_out_dishes,
         closed_restaurants=result.closed_restaurants,
@@ -191,6 +205,7 @@ class CartOutput(BaseModel):
     items: list[CartLine]
     total: Rupees
     eta_minutes: int | None
+    distance_km: float | None
     applied_diets: AppliedDiets
     applied_allergens: AppliedAllergens
     max_total: int | None = Field(description="The price limit named in chat, in rupees")
@@ -222,6 +237,7 @@ class OrderOutput(BaseModel):
     items: list[CartLine]
     total: Rupees
     eta_minutes: int
+    distance_km: float
     delivery_address: str
     placed_at: UtcTime
     cancelled_at: datetime | None
@@ -258,6 +274,10 @@ def show_line(dish_id: str, name: str, quantity: int, unit_price: int) -> CartLi
     )
 
 
+def measure_distance(restaurant: Restaurant, address: Address) -> float:
+    return round(distance_to_user(restaurant, address), 1)
+
+
 def show_cart(user: User, cart: Cart) -> CartOutput:
     has_items = len(cart.items) > 0
     can_deliver = has_items and cart.restaurant.city == user.address.city
@@ -271,6 +291,7 @@ def show_cart(user: User, cart: Cart) -> CartOutput:
         ],
         total=cart_total(cart),
         eta_minutes=cart_eta(cart, user) if can_deliver else None,
+        distance_km=measure_distance(cart.restaurant, user.address) if can_deliver else None,
         applied_diets=limits.diets,
         applied_allergens=limits.allergens,
         max_total=cart.max_total,
@@ -311,6 +332,12 @@ def show_order(order: Order) -> OrderOutput:
         ],
         total=order.total,
         eta_minutes=order.eta_minutes,
+        distance_km=round(
+            distance_km(
+                order.restaurant.lat, order.restaurant.lng, order.delivery_lat, order.delivery_lng
+            ),
+            1,
+        ),
         delivery_address=order.delivery_address,
         placed_at=order.placed_at,
         cancelled_at=order.cancelled_at,

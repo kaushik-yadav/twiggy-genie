@@ -36,10 +36,26 @@ export function Notice({ children, isBad = false }: { children: ReactNode; isBad
 export const INPUT_LOOK =
   'w-full min-h-11 rounded-xl border border-control bg-page px-3.5 py-1.5 font-normal transition placeholder:text-soft hover:border-soft focus-visible:border-text'
 
-export function Field({ label, children }: { label: string; children: ReactNode }) {
+/** The star is only for the eyes. Screen readers hear "required" from the field itself. */
+export function RequiredStar() {
+  return (
+    <span aria-hidden="true" className="text-bad">
+      {' *'}
+    </span>
+  )
+}
+
+export function Field({ label, isRequired = false, children }: {
+  label: string
+  isRequired?: boolean
+  children: ReactNode
+}) {
   return (
     <label className="grid gap-1 text-[0.95rem] font-medium">
-      {label}
+      <span>
+        {label}
+        {isRequired && <RequiredStar />}
+      </span>
       {children}
     </label>
   )

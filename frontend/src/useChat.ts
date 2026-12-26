@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, callApi, streamChat } from './api'
 import type { Script } from './script'
-import type { Cart, ChatEvent, Message } from './types'
+import type { Cart, ChatEvent, Message, Order } from './types'
 
 const STORAGE_KEY = 'twiggy-chat'
 const UNSENT_KEY = 'twiggy-unsent'
@@ -59,6 +59,13 @@ function takeUnsentText(saved: Message[]): string {
   return lastSent?.text === text ? '' : text
 }
 
+/** The order this event has just placed. An order that is only tracked does not count. */
+function findPlacedOrder(answer: Message, event: ChatEvent): Order | null {
+  if (event.type !== 'card' || event.card.type !== 'order') return null
+  const wasPlacedNow = answer.steps.some((step) => step.tool === 'place_order' && step.ok)
+  return wasPlacedNow ? event.card.order : null
+}
+
 /** The newest question on this page. The server ignores a yes to any other one. */
 function findAskId(messages: Message[]): string | null {
   const cards = messages.flatMap((message) => message.cards)
@@ -75,6 +82,7 @@ export function useChat(
   const [messages, setMessages] = useState<Message[]>([])
   const [isBusy, setIsBusy] = useState(false)
   const [unsentText, setUnsentText] = useState('')
+  const [placedOrder, setPlacedOrder] = useState<Order | null>(null)
   const chatId = useRef<string | null>(sessionStorage.getItem(STORAGE_KEY))
   const shown = useRef<Message[]>([])
   const isSending = useRef(false)
@@ -156,6 +164,8 @@ export function useChat(
           if (event.type === 'cart') onCart(event.cart)
           answer = applyEvent(answer, event)
           show()
+          const placed = findPlacedOrder(answer, event)
+          if (placed) setPlacedOrder(placed)
         })
       } catch (error) {
         if (error instanceof ApiError) sessionStorage.removeItem(UNSENT_KEY)
@@ -177,5 +187,7 @@ export function useChat(
 
   const currentAskId = useCallback(() => findAskId(shown.current), [])
 
-  return { messages, isBusy, unsentText, chatId, currentAskId, send, startNew }
+  const forgetPlacedOrder = useCallback(() => setPlacedOrder(null), [])
+
+  return { messages, isBusy, unsentText, chatId, placedOrder, forgetPlacedOrder, currentAskId, send, startNew }
 }

@@ -286,8 +286,8 @@ async def test_an_offer_says_what_was_checked_and_kept_out(genie):
     safety = turn.cards[0]["safety"]
     # No dish has a kiwi label, so nothing may be claimed about it.
     assert (safety["diets"], safety["allergens"]) == (["veg"], ["peanut"])
-    assert safety["left_out_for_allergy"] == found["left_out_dishes"]["allergen_conflict"] > 0
-    assert safety["left_out_for_diet"] == found["left_out_dishes"]["diet_conflict"] > 0
+    assert safety["left_out_for_allergy"] == found["unsafe_dishes"]["allergen_conflict"] > 0
+    assert safety["left_out_for_diet"] == found["unsafe_dishes"]["diet_conflict"] > 0
 
 
 async def test_an_allergy_named_in_the_search_is_on_the_card(genie):
@@ -978,3 +978,74 @@ async def test_the_review_button_needs_no_model(genie):
     await user.call("add_to_cart", dish_id="D0001")
     turn = await user.send("Review my order")
     assert card_types(turn) == ["preview"]
+
+
+async def offer_two(user, *dish_ids):
+    search = ("search_restaurants", {"query": "dosa", "limit": 20})
+    offer = {"message": "Two ideas", "dish_ids": list(dish_ids), "portions": 2}
+    turn = await user.send("show me dosas", [search], [("offer_dishes", offer)])
+    return turn.cards[0]["dishes"]
+
+
+async def list_dosas(user):
+    found = await user.call("search_restaurants", query="dosa", limit=20)
+    return [row["top_dishes"][0]["dish_id"] for row in found["restaurants"]]
+
+
+async def test_a_tapped_dish_is_shown_for_a_yes_without_the_model(genie):
+    user = genie()
+    dishes = await offer_two(user, *(await list_dosas(user))[:2])
+    turn = await user.send(f"Number 2, {dishes[1]['name']}")
+    assert turn.model.requests == []
+    assert card_types(turn) == ["preview"]
+    assert turn.cards[0]["cart"]["items"][0]["dish_id"] == dishes[1]["dish_id"]
+    assert turn.cards[0]["cart"]["items"][0]["quantity"] == 2
+    assert user.chat.pending["action"] == "place_order"
+
+
+async def test_a_tapped_dish_never_replaces_a_cart_without_a_yes(genie):
+    user = genie()
+    await user.call("add_to_cart", dish_id="D0001")
+    restaurant = (await user.call("view_cart"))["restaurant_name"]
+    dishes = await offer_two(user, *(await list_dosas(user))[-2:])
+    number, other = next(
+        (number, dish)
+        for number, dish in enumerate(dishes, 1)
+        if dish["restaurant_name"] != restaurant
+    )
+    turn = await user.send(f"Number {number}, {other['name']}")
+    assert card_types(turn) == ["action"]
+    assert (await user.call("view_cart"))["restaurant_name"] == restaurant
+
+
+async def test_a_tap_never_takes_the_cart_above_the_limit(genie):
+    user = genie()
+    found = await user.call("search_restaurants", query="dosa", limit=20)
+    row = next(row for row in found["restaurants"] if len(row["top_dishes"]) > 1)
+    in_cart, tapped = row["top_dishes"][:2]
+    await user.call("add_to_cart", dish_id=in_cart["dish_id"])
+    limit = in_cart["price"] + tapped["price"] - 1
+    await offer_two(user, tapped["dish_id"])
+    await user.call("save_limits", max_total=limit)
+    turn = await user.send(f"Number 1, {tapped['name']}")
+    assert turn.model.requests == []
+    assert "did not add" in turn.text
+    cart = await user.call("view_cart")
+    assert [item["dish_id"] for item in cart["items"]] == [in_cart["dish_id"]]
+
+
+async def test_a_yes_to_a_new_cart_checks_a_newer_limit(genie):
+    user = genie()
+    await user.call("add_to_cart", dish_id="D0001")
+    restaurant = (await user.call("view_cart"))["restaurant_name"]
+    dishes = await offer_two(user, *(await list_dosas(user))[-2:])
+    number, other = next(
+        (number, dish)
+        for number, dish in enumerate(dishes, 1)
+        if dish["restaurant_name"] != restaurant
+    )
+    await user.send(f"Number {number}, {other['name']}")
+    await user.call("save_limits", max_total=10)
+    turn = await user.send("yes")
+    assert "did not add" in turn.text
+    assert (await user.call("view_cart"))["restaurant_name"] == restaurant

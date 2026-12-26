@@ -1,4 +1,5 @@
 import { Menu, Receipt } from 'lucide-react'
+import { AnimatePresence } from 'motion/react'
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, callApi } from '../api'
 import { rupees } from '../format'
@@ -6,6 +7,7 @@ import { readSavedScript, saveScript, ScriptContext, type Script } from '../scri
 import type { Cart, Message, Order, Profile, UsualOrder } from '../types'
 import { useChat } from '../useChat'
 import { useOrder } from '../useOrder'
+import { useQuickCart } from '../useQuickCart'
 import { Account, type Section } from './Account'
 import { Chat } from './Chat'
 import { Sidebar } from './Sidebar'
@@ -27,7 +29,7 @@ function findLatestOrder(messages: Message[]): Order | null {
 }
 
 export function Home({ profile, onProfile, onLogOut, onLoggedOut }: Props) {
-  const [cart, setCart] = useState<Cart | null>(null)
+  const [savedCart, setCart] = useState<Cart | null>(null)
   const [usual, setUsual] = useState<UsualOrder | null>(null)
   const [section, setSection] = useState<Section | null>(null)
   const [script, setScript] = useState<Script>(readSavedScript)
@@ -53,6 +55,8 @@ export function Home({ profile, onProfile, onLogOut, onLoggedOut }: Props) {
   /** A diet or price limit was for the last chat only. Dishes and allergies stay. */
   const dropOldLimits = useCallback(() => readCart('DELETE', '/api/cart/limits'), [readCart])
 
+  const quick = useQuickCart(savedCart, setCart, loadCart)
+  const cart = quick.shown
   const chat = useChat(setCart, loadCart, onLoggedOut, script)
   const order = useOrder(findLatestOrder(chat.messages))
   const { chatId } = chat
@@ -64,6 +68,12 @@ export function Home({ profile, onProfile, onLogOut, onLoggedOut }: Props) {
     window.addEventListener('focus', loadCart)
     return () => window.removeEventListener('focus', loadCart)
   }, [chatId, loadCart, dropOldLimits])
+
+  function changeProfile(changed: Profile): void {
+    onProfile(changed)
+    // A new address changes the delivery time.
+    loadCart()
+  }
 
   function startNewChat(): void {
     chat.startNew()
@@ -84,7 +94,7 @@ export function Home({ profile, onProfile, onLogOut, onLoggedOut }: Props) {
   const hasTicket = count > 0 || placedOrder !== null || isCartLost
 
   return (
-    <div className="grid h-dvh grid-rows-[auto_minmax(0,1fr)] lg:grid-cols-[18.5rem_minmax(0,1fr)_auto] lg:grid-rows-1">
+    <div className="relative grid h-dvh overflow-hidden grid-rows-[auto_minmax(0,1fr)] lg:grid-cols-[18.5rem_minmax(0,1fr)_auto] lg:grid-rows-1">
       <header className="flex items-center gap-1 border-b border-line px-2 py-1 lg:hidden">
         <IconButton label="Preferences and account" onClick={() => setIsSidebarOpen(true)}>
           <Menu size={20} />
@@ -116,15 +126,19 @@ export function Home({ profile, onProfile, onLogOut, onLoggedOut }: Props) {
           usual={usual}
           chat={chat}
           cart={cart}
+          onProfile={changeProfile}
           onScript={(chosen) => {
             setScript(chosen)
             saveScript(chosen)
           }}
         />
       </ScriptContext>
+      <AnimatePresence>
       {hasTicket && (
         <Ticket
           cart={cart}
+          quick={quick}
+          isLanding={order !== null && !chat.placedOrder}
           order={placedOrder}
           profile={profile}
           isBusy={chat.isBusy}
@@ -132,20 +146,16 @@ export function Home({ profile, onProfile, onLogOut, onLoggedOut }: Props) {
           isOpen={isTicketOpen}
           onClose={() => setIsTicketOpen(false)}
           onRetry={loadCart}
-          onCart={setCart}
-          onFailed={loadCart}
           onReview={() => chat.send('Review my order')}
         />
       )}
+      </AnimatePresence>
       {section && (
         <Account
           profile={profile}
           section={section}
           onClose={() => setSection(null)}
-          onProfile={(changed) => {
-            onProfile(changed)
-            loadCart()
-          }}
+          onProfile={changeProfile}
         />
       )}
     </div>

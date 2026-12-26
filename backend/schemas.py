@@ -261,8 +261,10 @@ class SearchInput(ChatLimits):
     include_closed: bool = Field(
         default=False, description="Also show closed restaurants, which cannot take orders"
     )
-    sort_by: Literal["rating", "eta", "price"] = Field(
-        default="rating", description="Best rating, fastest delivery or lowest price first"
+    sort_by: Literal["best", "rating", "eta", "price"] = Field(
+        default="best",
+        description="best weighs rating, delivery time and price together. Or best rating, "
+        "fastest delivery or lowest price first",
     )
     limit: whole_number(1, 20) = Field(default=10, description="How many restaurants to return")
 

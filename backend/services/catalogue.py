@@ -45,7 +45,7 @@ class SearchFilters:
     diet: str | None = None
     exclude_allergens: list[str] = field(default_factory=list)
     include_closed: bool = False
-    sort_by: str = "rating"
+    sort_by: str = "best"
     limit: int = 10
 
 
@@ -78,6 +78,11 @@ class SearchResult:
     restaurants: list[RestaurantResult]
     total_restaurants: int
     limits: FoodLimits
+    # All dishes that fit, and their one name when they are all the same dish.
+    fitting_dishes: int
+    only_dish: str | None
+    # Dishes that fit everything asked for, except an allergy or the diet. Each counts once.
+    unsafe_dishes: dict[str, int]
     # How many dishes matched the query but were left out, for each reason.
     left_out_dishes: dict[str, int]
     closed_restaurants: list[str]
@@ -221,14 +226,32 @@ def group_by_restaurant(views: list[DishView], address: Address) -> list[Restaur
     return list(groups.values())
 
 
+def score(view: DishView) -> float:
+    """Stars, minus one for every 30 minutes of waiting and for every Rs 1,000."""
+    stars = 0.6 * view.dish.rating + 0.4 * view.dish.restaurant.rating
+    return stars - view.eta_minutes / 30 - view.dish.price / 1000
+
+
+def find_only_dish(views: list[DishView], query: str) -> str | None:
+    """The one dish that is left, whatever its size. None when the user asked for it by name."""
+    names = {view.dish.name.split(" (")[0] for view in views}
+    if len(names) != 1:
+        return None
+    name = names.pop()
+    was_named = set(split_words(name)) & set(split_words(query))
+    return None if was_named else name
+
+
 def sort_results(results: list[RestaurantResult], sort_by: str) -> None:
     """Sort restaurants, and the dishes inside each one, by the same key."""
     restaurant_keys = {
+        "best": lambda result: -max(map(score, result.matches)),
         "rating": lambda result: (-result.restaurant.rating, result.fastest_eta),
         "eta": lambda result: (result.fastest_eta, -result.restaurant.rating),
         "price": lambda result: (result.lowest_price, -result.restaurant.rating),
     }
     dish_keys = {
+        "best": lambda view: -score(view),
         "rating": lambda view: (-view.dish.rating, view.dish.price),
         "eta": lambda view: (view.eta_minutes, -view.dish.rating),
         "price": lambda view: (view.dish.price, -view.dish.rating),
@@ -236,6 +259,13 @@ def sort_results(results: list[RestaurantResult], sort_by: str) -> None:
     results.sort(key=restaurant_keys[sort_by])
     for result in results:
         result.matches.sort(key=dish_keys[sort_by])
+
+
+def name_safety_reason(reasons: list[str]) -> str | None:
+    """The one reason to count, when only an allergy or the diet keeps this dish out."""
+    if not reasons or not set(reasons) <= {"allergen_conflict", "diet_conflict"}:
+        return None
+    return "allergen_conflict" if "allergen_conflict" in reasons else "diet_conflict"
 
 
 def tidy_query(query: str) -> str:
@@ -271,10 +301,14 @@ def search_restaurants(db: Session, user: User, filters: SearchFilters) -> Searc
     allergens = avoided + filters.exclude_allergens
     limits = combine_limits(user, db.get(Cart, user.id), diets, allergens)
     allowed, left_out, closed_names = [], Counter(), set()
+    unsafe = Counter()
     for dish in matching_dishes:
         view = view_dish(dish, user, limits)
         reasons = reasons_to_leave_out(view, filters)
         left_out.update(set(reasons))
+        safety_reason = name_safety_reason(reasons)
+        if safety_reason:
+            unsafe[safety_reason] += 1
         if not reasons:
             allowed.append(view)
         if not dish.restaurant.is_open and "other_cuisine" not in reasons:
@@ -292,6 +326,9 @@ def search_restaurants(db: Session, user: User, filters: SearchFilters) -> Searc
         restaurants=results[: filters.limit],
         total_restaurants=len(results),
         limits=limits,
+        fitting_dishes=len(allowed),
+        only_dish=find_only_dish(allowed, query),
+        unsafe_dishes=dict(unsafe),
         left_out_dishes=dict(left_out),
         closed_restaurants=sorted(closed_names),
         meaning=meaning,
@@ -303,6 +340,13 @@ def search_restaurants(db: Session, user: User, filters: SearchFilters) -> Searc
             {dish.restaurant.cuisine for dish in dishes if dish.restaurant.is_open}
         ),
     )
+
+
+def list_fitting_dishes(db: Session, limits: FoodLimits) -> tuple[list[str], int]:
+    """The names of all dishes someone with these limits can eat, in every city, and the total."""
+    dishes = db.scalars(select(Dish)).all()
+    fitting = [dish.name for dish in dishes if not find_food_blocks(dish, limits)]
+    return fitting, len(dishes)
 
 
 def get_menu(

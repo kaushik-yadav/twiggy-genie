@@ -24,6 +24,19 @@ PHRASES = {
         "I cannot judge which food is safe for a health condition, so please ask your doctor.",
         "Kaunsa khana bimari mein theek hai, yeh main nahi bata sakta. Doctor se poochh lijiye.",
     ),
+    "only_dish": (
+        "{dish} is the only dish that fits this search. I left out {count} more to keep to: "
+        "{limits}.",
+        "Is search mein sirf {dish} hi fit hota hai. {count} aur chhod di, kyunki yeh dhyan "
+        "rakhna hai: {limits}.",
+    ),
+    "too_much_to_add": (
+        "With {dish} the total would be {total}, above your limit of {limit}, so I did not add it. "
+        "Raise the limit or take something out first.",
+        "{dish} ke saath total {total} ho jayega, jo aapki {limit} ki limit se zyada hai, isliye "
+        "maine add nahi kiya. Pehle limit badhaiye ya cart se kuch hataiye.",
+    ),
+    "added": ("Good choice.", "Badhiya choice."),
     "some_options": ("Here are some options.", "Yeh kuch options hain."),
     "what_to_eat": ("What do you feel like eating?", "Kya khana chahenge?"),
     "order_placed": (
@@ -145,6 +158,11 @@ HINDI_PHRASES = {
     "rest_left_out": "मैं सिर्फ़ खाने के ऑर्डर करता हूँ, इसलिए बाकी छोड़ दिया।",
     "kept_to_be_safe": "सुरक्षा के लिए मैं यह ध्यान रखूँगा: {limits}। गलत हो तो बता दीजिए।",
     "ask_a_doctor": "कौन सा खाना बीमारी में ठीक है, यह मैं नहीं बता सकता। डॉक्टर से पूछ लीजिए।",
+    "too_much_to_add": "{dish} के साथ कुल {total} हो जाएगा, जो आपकी {limit} की लिमिट से ज़्यादा है, "
+    "इसलिए मैंने इसे नहीं जोड़ा। पहले लिमिट बढ़ाइए या कार्ट से कुछ हटाइए।",
+    "only_dish": "इस खोज में सिर्फ {dish} ही ठीक बैठता है। {count} और छोड़ दीं, "
+    "क्योंकि यह ध्यान रखना है: {limits}।",
+    "added": "बढ़िया चुनाव।",
     "some_options": "ये कुछ ऑप्शन हैं।",
     "what_to_eat": "क्या खाना चाहेंगे?",
     "order_placed": "हो गया! {restaurant} से आपका ऑर्डर प्लेस हो गया।",
