@@ -5,6 +5,7 @@ import pytest
 from sqlalchemy import select, update
 
 from backend.agent.cards import drop_other_sizes
+from backend.agent.found_dishes import FoundDishes
 from backend.agent.llm import (
     ModelReply,
     ModelRequest,
@@ -13,8 +14,8 @@ from backend.agent.llm import (
     ask_model,
     ask_openai,
 )
-from backend.agent.loop import MAX_TOOL_CALLS, GenieTurn
-from backend.models import Chat, Confirmation, Order, Restaurant, utc_now
+from backend.agent.turn import MAX_TOOL_CALLS
+from backend.models import Confirmation, Order, Restaurant, utc_now
 from tests.genie_helpers import GenieUser
 
 ADD_DOSA = ("add_to_cart", {"dish_id": "D0001"})
@@ -749,16 +750,16 @@ async def test_a_text_zero_does_not_empty_the_cart(genie):
     ],
 )
 def test_which_dishes_are_substitutes(message, missing, found, is_substitute):
-    turn = GenieTurn(Chat(messages=[]), {}, None, None)
-    turn.message = message
-    turn.remember_search({"query": missing}, {"restaurants": []})
-    turn.remember_search(
+    dishes = FoundDishes()
+    dishes.remember_search({"query": missing}, {"restaurants": []}, message)
+    dishes.remember_search(
         {"query": found},
         {"restaurants": [{"restaurant_id": "R1", "top_dishes": [{"dish_id": "D1"}]}]},
+        message,
     )
-    assert turn.substitutes == ({"D1"} if is_substitute else set())
-    turn.remember_menu({"restaurant": {"restaurant_id": "R1"}, "dishes": [{"dish_id": "D2"}]})
-    assert ("D2" in turn.substitutes) == is_substitute
+    assert dishes.substitutes == ({"D1"} if is_substitute else set())
+    dishes.remember_menu({"restaurant": {"restaurant_id": "R1"}, "dishes": [{"dish_id": "D2"}]})
+    assert ("D2" in dishes.substitutes) == is_substitute
 
 
 @pytest.mark.parametrize(
@@ -911,7 +912,7 @@ async def test_a_veg_dish_does_not_make_the_order_vegetarian(genie):
     search = ("search_restaurants", {"query": "thali", "diet": "veg"})
     turn = await user.send("मुझे एक वेज थाली चाहिए", [search], "Here is one.")
     assert (await user.call("view_cart"))["applied_diets"] == ["nonveg"]
-    assert all(dish["veg_type"] == "veg" for dish in turn.seen_dishes.values())
+    assert all(dish["veg_type"] == "veg" for dish in turn.found.dishes.values())
 
 
 async def test_a_number_in_a_restaurant_name_is_not_a_price(genie):
@@ -1255,8 +1256,8 @@ async def test_a_search_for_less_spicy_gets_the_limit_from_code(genie):
     await user.send("kadai paneer", [KADAI_PANEER], [PREVIEW])
     search = ("search_restaurants", {"query": "paneer", "max_spice": 5, "min_spice": 4})
     turn = await user.send("something less spicy instead of this", [search], "Which one?")
-    assert turn.seen_dishes
-    assert all(dish["spice_level"] <= 3 for dish in turn.seen_dishes.values())
+    assert turn.found.dishes
+    assert all(dish["spice_level"] <= 3 for dish in turn.found.dishes.values())
 
 
 async def test_nothing_is_milder_than_no_spice(genie):
