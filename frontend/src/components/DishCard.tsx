@@ -1,6 +1,6 @@
 import { Check, Star } from 'lucide-react'
 import { motion } from 'motion/react'
-import { allergenName, rupees } from '../format'
+import { describeDish, rupees } from '../format'
 import type { OfferedDish } from '../types'
 import { FoodArt } from './FoodArt'
 import { FoodMark } from './FoodMark'
@@ -10,13 +10,10 @@ interface Props {
   number: number
   portions: number
   isInCart: boolean
+  /** The only dish of the answer lies on its side, so it does not stretch over the page. */
+  isAlone: boolean
   canReply: boolean
   onReply: (text: string) => void
-}
-
-function describeSpice(level: number): string {
-  if (level >= 4) return 'Spicy'
-  return level >= 2 ? 'Medium spicy' : 'Mild'
 }
 
 /** Cooking and riding drawn to scale, so a far kitchen shows at a glance. */
@@ -25,7 +22,7 @@ function TimeBar({ dish }: { dish: OfferedDish }) {
   const ride = dish.eta_minutes - dish.prep_minutes
   return (
     <div>
-      <div className="flex h-1.5 gap-0.5" aria-hidden="true">
+      <div className="flex h-1.5 max-w-60 gap-0.5" aria-hidden="true">
         {[dish.prep_minutes, ride].map((minutes, position) => (
           <motion.span
             key={position}
@@ -48,27 +45,22 @@ function TimeBar({ dish }: { dish: OfferedDish }) {
 }
 
 /** One offered dish. The whole card is the button. */
-export function DishCard({ dish, number, portions, isInCart, canReply, onReply }: Props) {
-  const allergens = dish.allergens.map(allergenName).join(', ')
+export function DishCard({ dish, number, portions, isInCart, isAlone, canReply, onReply }: Props) {
   const price = rupees(dish.price * portions)
   const action = portions > 1 ? `Add ${portions} for ${price}` : `Add for ${price}`
+  const layout = isAlone ? '' : '@md:grid-cols-[minmax(0,1fr)] @md:grid-rows-[auto_1fr_auto]'
+  const picture = isAlone ? 'size-24 @md:h-full @md:min-h-40 @md:w-44' : 'size-24 @md:h-32 @md:w-full'
   return (
     <motion.li
-      className={`group relative grid gap-3 sm:grid-rows-[auto_1fr_auto] rounded-3xl border bg-panel p-4 transition-[border-color,translate] max-sm:grid-cols-[5rem_minmax(0,1fr)] ${isInCart ? 'border-text' : 'border-line'} ${canReply ? 'hover:-translate-y-1 hover:border-text' : ''}`}
+      className={`group relative grid grid-cols-[auto_minmax(0,1fr)] gap-3.5 rounded-3xl border bg-panel p-3.5 transition-[border-color,translate] ${layout} ${isAlone ? '@md:grid-rows-[1fr_auto] @md:gap-x-5' : ''} ${isInCart ? 'border-text' : 'border-line'} ${canReply ? 'hover:-translate-y-1 hover:border-text' : ''}`}
       initial={{ opacity: 0, y: 26, scale: 0.96 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ delay: number * 0.09, type: 'spring', stiffness: 260, damping: 24 }}
     >
-      <div className="relative">
-        <FoodArt dish={dish.name} className="size-20 rounded-2xl sm:h-32 sm:w-full" />
-        <span
-          className="absolute top-2 right-2 flex items-center gap-1 rounded-full bg-ink px-2 text-[0.95rem] font-semibold text-white max-sm:hidden"
-          aria-hidden="true"
-        >
-          <Star size={13} className="fill-current" /> {dish.rating}
-        </span>
+      <div className={isAlone ? '@md:row-span-2' : ''}>
+        <FoodArt dish={dish.name} className={`rounded-2xl ${picture}`} />
       </div>
-      <div className="grid content-start gap-2.5">
+      <div className="grid content-start gap-2">
         {dish.best_at && dish.best_at.length > 0 && (
           <p className="flex flex-wrap gap-1">
             {dish.best_at.map((strength) => (
@@ -79,22 +71,24 @@ export function DishCard({ dish, number, portions, isInCart, canReply, onReply }
           </p>
         )}
         <div className="leading-snug">
-          <h4 className="flex items-start gap-2 font-semibold">
+          <h4 className={`flex items-start gap-2 font-semibold ${isAlone ? 'text-lg leading-snug' : ''}`}>
             <FoodMark type={dish.veg_type} />
             {dish.name}
           </h4>
-          <p>{dish.restaurant_name}</p>
-          <p className="text-[0.95rem] text-soft">
-            <span className="sm:sr-only">Rated {dish.rating}. </span>
-            {describeSpice(dish.spice_level)}
-            {allergens && `. Contains ${allergens}`}
+          <p className="flex items-baseline justify-between gap-2">
+            <span>{dish.restaurant_name}</span>
+            <span className="flex shrink-0 items-center gap-1 font-semibold">
+              <Star size={13} className="fill-current" aria-hidden="true" />
+              <span className="sr-only">Rated</span> {dish.rating}
+            </span>
           </p>
+          <p className="text-[0.95rem] text-soft">{describeDish(dish)}</p>
         </div>
         <TimeBar dish={dish} />
       </div>
       <button
         type="button"
-        className={`flex min-h-11 items-center justify-center gap-2 self-end rounded-full font-semibold transition after:absolute after:inset-0 after:rounded-3xl disabled:opacity-45 max-sm:col-span-2 ${isInCart ? 'border border-control' : 'bg-text text-page'}`}
+        className={`flex min-h-11 items-center justify-center gap-2 self-end rounded-full font-semibold transition after:absolute after:inset-0 after:rounded-3xl disabled:opacity-45 @max-md:col-span-2 ${isInCart ? 'border border-control' : 'bg-text text-page'}`}
         aria-label={`${isInCart ? 'In your cart, order' : action}, ${dish.name}, ${dish.restaurant_name}`}
         disabled={!canReply}
         onClick={() => onReply(`Number ${number}, ${dish.name}`)}

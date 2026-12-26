@@ -5,10 +5,12 @@ const OFFLINE = 'You seem to be offline. Check your connection and try again.'
 
 export class ApiError extends Error {
   status: number
+  code: string
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code = '') {
     super(message)
     this.status = status
+    this.code = code
   }
 }
 
@@ -24,7 +26,7 @@ async function readError(response: Response): Promise<ApiError> {
     const problems = error.details.map(describeProblem)
     return new ApiError(response.status, problems.join(' '))
   }
-  return new ApiError(response.status, error?.message ?? fallback)
+  return new ApiError(response.status, error?.message ?? fallback, error?.code)
 }
 
 function describeProblem(problem: { field: string; message: string }): string {

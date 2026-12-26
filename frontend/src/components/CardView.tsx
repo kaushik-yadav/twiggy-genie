@@ -27,6 +27,13 @@ const ACTION_NAMES: Record<string, string> = {
   remove_allergy: 'Yes, allow it',
 }
 
+/** By the number of dishes, so that one or two never stretch over the whole chat. */
+const GRIDS: Record<number, string> = {
+  1: 'max-w-xl',
+  2: 'max-w-xl @md:grid-cols-2',
+  3: '@md:grid-cols-2 @2xl:grid-cols-3',
+}
+
 function Panel({ children, isUrgent = false }: { children: ReactNode; isUrgent?: boolean }) {
   return (
     <motion.section
@@ -174,14 +181,15 @@ export function CardView({ card, cart, isOpen, canReply, onReply }: Props) {
       )
     case 'offer':
       return (
-        <section className="grid gap-3">
-          <ol className="grid gap-3 sm:grid-cols-[repeat(auto-fit,minmax(13.5rem,1fr))]">
+        <section className="@container grid gap-3">
+          <ol className={`grid gap-3 ${GRIDS[Math.min(card.dishes.length, 3)]}`}>
             {card.dishes.map((dish, position) => (
               <DishCard
                 key={dish.dish_id}
                 dish={dish}
                 number={position + 1}
                 portions={card.portions ?? 1}
+                isAlone={card.dishes.length === 1}
                 isInCart={isOpen && Boolean(cart?.items.some((item) => item.dish_id === dish.dish_id))}
                 canReply={canReply}
                 onReply={onReply}

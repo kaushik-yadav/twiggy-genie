@@ -23,6 +23,8 @@ export function App() {
 
   const forgetUser = useCallback(() => {
     sessionStorage.clear()
+    // The next user starts on the home page.
+    window.history.replaceState(null, '', '/')
     morph(() => setProfile(null))
   }, [])
 

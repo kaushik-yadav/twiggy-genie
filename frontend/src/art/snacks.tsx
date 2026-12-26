@@ -271,21 +271,34 @@ export const Brownie = () => (
   </Plate>
 )
 
+const CHIKKI_NUTS = [
+  [-25, -14, 20], [-11, -17, -30], [5, -15, 10], [20, -16, 60], [-18, -3, -15], [-2, -4, 45], [13, -3, -40],
+  [27, -4, 15], [-27, 9, 50], [-10, 9, 5], [6, 9, -20], [21, 9, 35],
+]
+
+/** One solid piece: a dark edge under it, whole nuts in it, and a shine on the jaggery. */
+function ChikkiPiece({ x, y, turn }: { x: number; y: number; turn: number }) {
+  return (
+    <At x={x} y={y} turn={turn}>
+      <rect x="-37" y="-21" width="74" height="50" rx="8" fill="#8a4608" />
+      <rect x="-37" y="-26" width="74" height="47" rx="8" fill="#d9851d" />
+      <rect x="-34" y="-23.500" width="68" height="41" rx="6" fill="#eba233" />
+      {CHIKKI_NUTS.map(([nutX, nutY, nutTurn]) => (
+        <At key={`${nutX} ${nutY}`} x={nutX} y={nutY} turn={nutTurn}>
+          <ellipse cy="1" rx="6.500" ry="4.600" fill="#a85a12" opacity=".55" />
+          <ellipse rx="6.200" ry="4.200" fill="#f8dfae" />
+          <path d="M-4.500-.4h8.500" stroke="#d6a45c" strokeWidth="1" strokeLinecap="round" />
+        </At>
+      ))}
+      <path d="M-30-17c6-4 16-5 26-5" stroke="#fff" strokeWidth="3" fill="none" strokeLinecap="round" opacity=".65" />
+    </At>
+  )
+}
+
 export const Chikki = () => (
   <>
-    <ellipse cx="60" cy="90" rx="42" ry="5" fill="#000" opacity=".22" />
-    {[[60, 72], [60, 56], [60, 40]].map(([x, y], layer) => (
-      <At key={y} x={x + (layer - 1) * 3} y={y}>
-        <path d="M-46-4L4 14v10l-50-18Z" fill="#a85a12" />
-        <path d="M4 14L46-6V4L4 24Z" fill="#84430a" />
-        <path d="M-46-4L-6-22 46-6 4 14Z" fill="#df9128" />
-        {[[-28, -5], [-16, -12], [-4, -16], [-14, 0], [-1, -5], [12, -11], [0, 6], [14, 1], [27, -6], [-4, -10.500]].map(([nutX, nutY]) => (
-          <g key={`${nutX} ${nutY}`}>
-            <ellipse cx={nutX} cy={nutY} rx="5" ry="3" fill="#f7dca6" />
-            <ellipse cx={nutX - 1} cy={nutY - 0.800} rx="2.200" ry="1" fill="#fff4d8" />
-          </g>
-        ))}
-      </At>
-    ))}
+    <ellipse cx="60" cy="89" rx="46" ry="6" fill="#000" opacity=".2" />
+    <ChikkiPiece x={67} y={36} turn={11} />
+    <ChikkiPiece x={54} y={57} turn={-7} />
   </>
 )

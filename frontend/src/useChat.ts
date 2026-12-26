@@ -195,7 +195,7 @@ export function useChat(
         if (error instanceof ApiError && error.status === 404) startNew()
         const isBroken = !(error instanceof ApiError)
         if (isBroken && (await recover(before.length))) return null
-        const lost = 'The connection was lost. Check Past orders before you order again.'
+        const lost = 'The connection was lost. Check Orders before you order again.'
         answer = { ...answer, error: isBroken ? lost : error.message }
         show()
       } finally {

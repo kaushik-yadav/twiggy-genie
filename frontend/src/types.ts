@@ -91,6 +91,44 @@ export interface OfferedDish {
   best_at?: string[]
 }
 
+/** A dish in a menu or a search, as the server judged it for this user. */
+export interface MenuDish {
+  dish_id: string
+  name: string
+  price: number
+  veg_type: 'veg' | 'egg' | 'nonveg'
+  spice_level: number
+  allergens: string[]
+  prep_minutes: number
+  eta_minutes: number
+  rating: number
+  can_order: boolean
+  blocked_reasons: string[]
+}
+
+export interface Restaurant {
+  restaurant_id: string
+  name: string
+  city: string
+  cuisine: string
+  rating: number
+  open_hours: string
+  is_open: boolean
+}
+
+export interface RestaurantMatch extends Restaurant {
+  distance_km: number
+  fastest_eta_minutes: number
+  matching_dish_count: number
+  top_dishes: MenuDish[]
+}
+
+export interface Menu {
+  restaurant: Restaurant
+  delivers_to_you: boolean
+  dishes: MenuDish[]
+}
+
 /** What was checked for these dishes. */
 export interface Safety {
   diets: string[]

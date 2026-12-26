@@ -104,8 +104,8 @@ export function ChatMessage({ message, isLatest, isBusy, cart, onReply }: Props)
         <span className="sr-only">Genie: </span>
         {isWorking && !message.text && <WorkingLine steps={message.steps} />}
         {message.text && (
-          <p className="whitespace-pre-line" lang={languageOf(write(message.text))}>
-            <SpokenText text={withRupeeSign(write(message.text))} isLive={isLive} />
+          <p className="leading-snug whitespace-pre-line" lang={languageOf(write(message.text))}>
+            <SpokenText text={withRupeeSign(write(message.text)).replace(/\n{2,}/g, '\n')} isLive={isLive} />
           </p>
         )}
         {message.cards.map((card, position) => (

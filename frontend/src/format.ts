@@ -14,6 +14,18 @@ export function languageOf(text: string): string | undefined {
   return /[\u0900-\u097F]/.test(text) ? 'hi' : undefined
 }
 
+export function describeSpice(level: number): string {
+  if (level >= 4) return 'Spicy'
+  return level >= 2 ? 'Medium spicy' : 'Mild'
+}
+
+/** For example "Mild. Contains peanut, dairy". */
+export function describeDish({ spice_level, allergens }: { spice_level: number; allergens: string[] }): string {
+  const contains = allergens.map(allergenName).join(', ')
+  return contains ? `${describeSpice(spice_level)}. Contains ${contains}` : describeSpice(spice_level)
+}
+
+
 export function allergenName(allergen: string): string {
   return allergen.replace('_', ' ')
 }
