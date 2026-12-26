@@ -143,6 +143,8 @@ def test_allergies_the_search_reader_misses(text, already_avoided, expected):
         ("chaat", ["chaat"]),
         ("pasta", ["pasta"]),
         ("salty", ["salty"]),
+        ("bored", ["bored"]),
+        ("read", ["read"]),
         ("bitter", ["bitter"]),
         ("anaphylactic to shellfish", ["shellfish"]),
     ],

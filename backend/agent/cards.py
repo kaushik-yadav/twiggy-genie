@@ -1,12 +1,15 @@
+import re
+
 from backend.agent.phrases import Phrases
 from backend.services.allergens import untracked_allergens
 
 DISH_FIELDS = (
-    "dish_id", "name", "price", "veg_type", "spice_level", "allergens", "eta_minutes", "rating"
+    "dish_id", "name", "price", "veg_type", "spice_level", "allergens", "eta_minutes", "rating",
+    "prep_minutes",
 )  # fmt: skip
 CART_FIELDS = (
     "restaurant_name", "items", "total", "eta_minutes", "applied_diets", "applied_allergens",
-    "max_total",
+    "max_total", "distance_km",
 )  # fmt: skip
 
 
@@ -67,17 +70,69 @@ def describe_safety(diets: list[str], allergens: list[str], left_out: dict[str, 
     }
 
 
-def offer_card(dishes: list[dict], safety: dict) -> dict:
-    return {"type": "offer", "dishes": dishes, "safety": safety}
+def rank_dishes(dishes: list[dict]) -> list[dict]:
+    """Best first, by stars, waiting time and price."""
+    return sorted(
+        dishes,
+        key=lambda dish: dish["eta_minutes"] / 30 + dish["price"] / 1000 - dish["rating"],
+    )
 
 
-def describe_named_limits(limits: dict) -> str:
+def pick_different(dishes: list[dict], count: int) -> list[dict]:
+    """One of each kind of dish first. The same dish again only fills up what is left."""
+    first_of_kind = {}
+    for dish in dishes:
+        first_of_kind.setdefault(dish["name"].split(" (")[0], dish)
+    different = list(first_of_kind.values())
+    chosen_ids = {dish["dish_id"] for dish in different}
+    repeated = [dish for dish in dishes if dish["dish_id"] not in chosen_ids]
+    return (different + repeated)[:count]
+
+
+def name_strengths(dishes: list[dict]) -> list[dict]:
+    """Say what each dish is best at, so that choosing takes one look."""
+    if len(dishes) < 2:
+        return dishes
+    best = {
+        "Top rated": lambda dish: -dish["rating"],
+        "Fastest": lambda dish: dish["eta_minutes"],
+        "Cheapest": lambda dish: dish["price"],
+    }
+    strengths = {dish["dish_id"]: [] for dish in dishes}
+    for name, measure in best.items():
+        first, second = sorted(dishes, key=measure)[:2]
+        if measure(first) != measure(second):
+            strengths[first["dish_id"]].append(name)
+    return [{**dish, "best_at": strengths[dish["dish_id"]]} for dish in dishes]
+
+
+def offer_card(dishes: list[dict], safety: dict, portions: int = 1) -> dict:
+    return {
+        "type": "offer",
+        "dishes": name_strengths(dishes),
+        "safety": safety,
+        "portions": portions,
+    }
+
+
+def find_tapped_dish(message: str, card: dict | None) -> dict | None:
+    """The buttons on offered dishes send 'Number 2, Paneer Tikka'. Both parts must match."""
+    parts = re.fullmatch(r"Number (\d), (.+)", message)
+    if not parts or not card:
+        return None
+    position = int(parts[1]) - 1
+    dishes = card["dishes"]
+    if not 0 <= position < len(dishes) or dishes[position]["name"] != parts[2]:
+        return None
+    return dishes[position]
+
+
+def name_limits(diets: list[str], allergens: list[str], max_total: int | None = None) -> str:
     """For example 'no peanut, only jain food, at most Rs 150'."""
-    parts = [f"no {name.replace('_', ' ')}" for name in limits.get("exclude_allergens", [])]
-    if "diet" in limits:
-        parts.append(f"only {limits['diet']} food")
-    if "max_total" in limits:
-        parts.append(f"at most {rupees(limits['max_total'])}")
+    parts = [f"no {name.replace('_', ' ')}" for name in allergens]
+    parts += [f"only {diet} food" for diet in diets]
+    if max_total:
+        parts.append(f"at most {rupees(max_total)}")
     return ", ".join(parts)
 
 

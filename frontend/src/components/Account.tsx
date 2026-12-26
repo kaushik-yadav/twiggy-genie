@@ -1,12 +1,14 @@
-import { X } from 'lucide-react'
+import { MapPin, X } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { callApi, describeError } from '../api'
 import { isDemo } from '../demos'
-import { CITIES, DIETS } from '../food'
+import { DIETS } from '../food'
 import { allergenName, rupees, STATUS_NAMES } from '../format'
-import type { Order, Profile } from '../types'
+import type { Address, Order, Profile } from '../types'
+import { AddressPicker } from './AddressPicker'
 import { Connect } from './Connect'
 import { AvatarPicker, UserFace } from './Face'
+import { MoneyField } from './MoneyField'
 import { Button, Field, IconButton, INPUT_LOOK, Notice } from './ui'
 
 export type Section = 'profile' | 'orders' | 'connect'
@@ -25,6 +27,8 @@ function ProfileBlock({ profile, onProfile }: { profile: Profile; onProfile: (pr
   const [error, setError] = useState('')
   const [isSaved, setIsSaved] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
+  const [isMoving, setIsMoving] = useState(false)
+  const [address, setAddress] = useState<Address | null>(null)
   const isLocked = isDemo(profile)
 
   async function save(changes: object): Promise<void> {
@@ -34,6 +38,8 @@ function ProfileBlock({ profile, onProfile }: { profile: Profile; onProfile: (pr
     try {
       onProfile(await callApi<Profile>('PATCH', '/api/me', changes))
       setIsSaved(true)
+      setIsMoving(false)
+      setAddress(null)
     } catch (problem) {
       setError(describeError(problem))
     } finally {
@@ -48,7 +54,7 @@ function ProfileBlock({ profile, onProfile }: { profile: Profile; onProfile: (pr
     void save({
       name: form.get('name'),
       budget: budget ? Number(budget) : null,
-      address: { line: form.get('line'), city: form.get('city') },
+      ...(address && { address }),
     })
   }
 
@@ -57,37 +63,38 @@ function ProfileBlock({ profile, onProfile }: { profile: Profile; onProfile: (pr
       <AvatarPicker chosen={profile.avatar} isLocked={isLocked || isSaving} onPick={(avatar) => save({ avatar })} />
       <form className="grid gap-3" onSubmit={submit} onChange={() => setIsSaved(false)}>
         <fieldset disabled={isLocked} className="grid gap-3 disabled:opacity-70 sm:grid-cols-2">
-          <Field label="Name">
+          <Field label="Name" isRequired>
             <input name="name" className={INPUT_LOOK} autoComplete="name" maxLength={200} defaultValue={profile.name} required />
           </Field>
-          <Field label="Usual budget">
-            <input
+          <div className="grid gap-1 text-[0.95rem] font-medium">
+            <label htmlFor="account-budget">Usual budget</label>
+            <MoneyField
+              id="account-budget"
               name="budget"
-              type="number"
-              min={1}
-              max={100000}
-              className={INPUT_LOOK}
-              placeholder="₹, optional"
-              defaultValue={profile.budget ?? ''}
+              amount={profile.budget}
+              isLocked={isLocked}
+              emptyText="No limit"
             />
-          </Field>
-          <Field label="Address">
-            <input
-              name="line"
-              className={INPUT_LOOK}
-              autoComplete="street-address"
-              maxLength={200}
-              defaultValue={profile.address.line}
-              required
-            />
-          </Field>
-          <Field label="City">
-            <select name="city" className={INPUT_LOOK} defaultValue={profile.address.city}>
-              {CITIES.map((city) => (
-                <option key={city}>{city}</option>
-              ))}
-            </select>
-          </Field>
+          </div>
+          <div className="grid gap-2 sm:col-span-2">
+            <p className="text-[0.95rem] font-medium">Delivery address</p>
+            <p className="flex items-start gap-2.5">
+              <MapPin size={18} className="mt-0.5 shrink-0" />
+              <span className="flex-1 leading-snug">
+                {profile.address.line}, {profile.address.city}
+              </span>
+              {!isLocked && !isMoving && (
+                <button
+                  type="button"
+                  className="font-medium underline underline-offset-4"
+                  onClick={() => setIsMoving(true)}
+                >
+                  Change
+                </button>
+              )}
+            </p>
+            {isMoving && <AddressPicker address={profile.address} onChange={setAddress} />}
+          </div>
         </fieldset>
         {error && <Notice isBad>{error}</Notice>}
         {isLocked ? (
@@ -169,7 +176,7 @@ export function Account({ profile, section, onProfile, onClose }: Props) {
     <dialog
       ref={dialog}
       aria-label="Account"
-      className="m-auto max-h-[94dvh] w-[min(68rem,96vw)] max-w-none overflow-y-auto rounded-3xl border border-line bg-panel text-text transition duration-200 backdrop:bg-black/60 max-sm:h-dvh max-sm:max-h-none max-sm:w-full max-sm:rounded-none starting:open:scale-95 starting:open:opacity-0"
+      className="pop m-auto max-h-[94dvh] w-[min(68rem,96vw)] max-w-none overflow-y-auto rounded-3xl border border-line bg-panel text-text max-sm:h-dvh max-sm:max-h-none max-sm:w-full max-sm:rounded-none "
       onClose={onClose}
       onClick={(event) => event.target === dialog.current && dialog.current.close()}
     >

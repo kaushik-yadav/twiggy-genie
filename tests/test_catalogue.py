@@ -81,6 +81,59 @@ def test_sorting(sign_up, sort_by):
     assert values == sorted(values)
 
 
+def test_the_best_match_weighs_rating_time_and_price(sign_up):
+    rows = search(sign_up(city="Delhi"), limit=20)["restaurants"]
+    dishes = [{**row["top_dishes"][0], "restaurant_rating": row["rating"]} for row in rows]
+    scores = [
+        0.6 * dish["rating"]
+        + 0.4 * dish["restaurant_rating"]
+        - dish["eta_minutes"] / 30
+        - dish["price"] / 1000
+        for dish in dishes
+    ]
+    assert scores == sorted(scores, reverse=True)
+
+
+def test_the_only_dish_that_fits_is_named(sign_up):
+    client = sign_up(city="Bengaluru", diet="veg", allergens=["dairy"])
+    result = search(client, cuisine="Desserts")
+    assert result["only_dish"] == "Peanut Chikki"
+    assert "only dish that fits" in result["note"]
+    assert result["fitting_dishes"] >= len(result["restaurants"])
+    assert search(client, query="peanut chikki")["only_dish"] is None
+
+
+def test_an_unsafe_dish_is_counted_once_and_only_when_the_rest_fits(sign_up):
+    client = sign_up(city="Bengaluru", diet="veg", allergens=["dairy", "egg"])
+    result = search(client, cuisine="Desserts", max_price=150)
+    unsafe = 0
+    for dish in DISHES.values():
+        restaurant = RESTAURANTS[dish["restaurant_id"]]
+        is_found = restaurant["city"] == "Bengaluru" and restaurant["cuisine"] == "Desserts"
+        fits_search = is_found and restaurant["is_open"] and dish["price"] <= 150
+        is_unsafe = dish["veg_type"] != "veg" or {"dairy", "egg"} & set(dish["allergens"])
+        unsafe += bool(fits_search and is_unsafe)
+    assert sum(result["unsafe_dishes"].values()) == unsafe > 0
+
+
+def test_the_sign_up_page_can_count_dishes_that_fit(new_client):
+    client = new_client()
+    everything = client.get("/api/restaurants/fit").json()
+    assert (everything["fitting"], everything["total"]) == (3000, 3000)
+    assert len(everything["dishes"]) == 46
+    limits = {"diet": "veg", "allergens": ["peanut", "dairy"]}
+    answer = client.get("/api/restaurants/fit", params=limits).json()
+    fitting = answer["fitting"]
+    assert "Masala Dosa" in answer["dishes"]
+    assert not {"Peanut Chikki", "Rasmalai", "Fish Fry"} & set(answer["dishes"])
+    assert fitting == sum(
+        dish["veg_type"] == "veg" and not {"peanut", "dairy"} & set(dish["allergens"])
+        for dish in DISHES.values()
+    )
+    for wrong in ({"diet": "keto"}, {"allergens": ["kiwi"]}, {"user": "me"}):
+        assert client.get("/api/restaurants/fit", params=wrong).status_code == 422
+
+
 def test_closed_restaurants_are_hidden_but_named(sign_up):
     client = sign_up(city="Bengaluru")
     hidden = search(client, limit=20)

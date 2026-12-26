@@ -13,6 +13,30 @@ const BODIES = {
 }
 
 export type Avatar = keyof typeof BODIES
+
+const FACE_COLORS: Record<Avatar, string> = {
+  momo: '#fbe6cf',
+  samosa: '#e8a23c',
+  mango: '#ffc42e',
+  idli: '#fffaf0',
+  chilli: '#e5402f',
+  chai: '#c98352',
+  ladoo: '#f59a2c',
+  kulfi: '#f4a3b8',
+}
+
+/** The colour behind a big face. */
+export const FACE_TILES: Record<Avatar, string> = {
+  momo: '#e2725b',
+  samosa: '#3f8f95',
+  mango: '#e8674a',
+  idli: '#4f9a6a',
+  chilli: '#f7cf6b',
+  chai: '#f3d9a4',
+  ladoo: '#7a4f9c',
+  kulfi: '#4d86b8',
+}
+
 const AVATARS = Object.keys(BODIES) as Avatar[]
 
 function Eyes({ mood, y }: { mood: Mood; y: number }) {
@@ -32,9 +56,19 @@ function Mouth({ mood, y }: { mood: Mood; y: number }) {
 }
 
 /** Genie: a small sprout with eyes. Its mood shows what it is doing. */
-export function Genie({ mood = 'calm', className = 'size-9' }: { mood?: Mood; className?: string }) {
+export function Genie({ mood = 'calm', className = 'size-9', isTravelling = false }: {
+  mood?: Mood
+  className?: string
+  /** Glides from one page to the next instead of fading. Only one Genie at a time may do this. */
+  isTravelling?: boolean
+}) {
   return (
-    <svg viewBox="0 0 40 40" className={`${className} shrink-0`} aria-hidden="true">
+    <svg
+      viewBox="0 0 40 40"
+      className={`${className} shrink-0`}
+      style={isTravelling ? { viewTransitionName: 'genie' } : undefined}
+      aria-hidden="true"
+    >
       <g className="fill-text">
         <path d="M20 13C20 6 14 3.5 8 3.5 8 9.5 13 13 20 13Z" />
         <path d="M20 13c0-5 4-7.5 10-7.5C30 10.5 26 13 20 13Z" />
@@ -51,8 +85,8 @@ export function Genie({ mood = 'calm', className = 'size-9' }: { mood?: Mood; cl
 export function UserFace({ avatar, className = 'size-9' }: { avatar: Avatar; className?: string }) {
   return (
     <svg viewBox="0 0 40 40" className={`${className} shrink-0`} aria-hidden="true">
-      <path d={BODIES[avatar] ?? BODIES.momo} className="fill-soft" />
-      <g className="fill-page">
+      <path d={BODIES[avatar] ?? BODIES.momo} fill={FACE_COLORS[avatar] ?? FACE_COLORS.momo} stroke="#000" strokeOpacity=".22" />
+      <g className="fill-ink">
         <Eyes mood="calm" y={22} />
       </g>
     </svg>

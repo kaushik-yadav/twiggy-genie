@@ -5,6 +5,17 @@ export type Diet = 'veg' | 'jain' | 'eggetarian' | 'nonveg'
 export interface Address {
   line: string
   city: string
+  lat?: number
+  lng?: number
+}
+
+/** A spot on the map. The city is null where Twiggy does not deliver. */
+export interface Place {
+  title: string
+  detail: string
+  city: string | null
+  lat: number
+  lng: number
 }
 
 export interface Profile {
@@ -30,6 +41,7 @@ export interface Cart {
   items: CartLine[]
   total: number
   eta_minutes: number | null
+  distance_km?: number | null
   applied_diets: string[]
   applied_allergens: string[]
   max_total: number | null
@@ -52,6 +64,8 @@ export interface Order {
   items: CartLine[]
   total: number
   delivery_address: string
+  eta_minutes: number
+  distance_km?: number
   placed_at: string
   timeline: { stage: OrderStatus; at: string; reached: boolean }[]
 }
@@ -71,24 +85,26 @@ export interface OfferedDish {
   eta_minutes: number
   rating: number
   restaurant_name: string
+  // Missing in chats that were saved before these were added.
+  prep_minutes?: number
+  distance_km?: number | null
+  best_at?: string[]
 }
 
-/** What was checked for these dishes, and how many others that kept out. */
+/** What was checked for these dishes. */
 export interface Safety {
   diets: string[]
   allergens: string[]
-  left_out_for_allergy: number
-  left_out_for_diet: number
 }
 
 export type Card =
   | { type: 'question'; choices: string[] }
-  | { type: 'offer'; dishes: OfferedDish[]; safety?: Safety }
+  | { type: 'offer'; dishes: OfferedDish[]; safety?: Safety; portions?: number }
   | { type: 'action'; action: string; question: string; ask_id?: string }
   | { type: 'order'; order: Order }
   | {
       type: 'preview'
-      cart: Pick<Cart, 'restaurant_name' | 'items' | 'total' | 'eta_minutes'>
+      cart: Pick<Cart, 'restaurant_name' | 'items' | 'total' | 'eta_minutes' | 'distance_km'>
       delivery_address: string
       warnings: string[]
       removed?: string[]

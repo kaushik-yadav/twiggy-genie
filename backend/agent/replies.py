@@ -108,7 +108,9 @@ WANTS_IDEAS = re.compile(
     r"|\b(?:best|top|highest)[ -]rated\b|\bsomething (?:light|heavy|filling)\b"
     r"|\bkuch (?:halka|light)\b|भूख|दिखा|हल्का"
 )
-NAMES_A_LIMIT = re.compile(r"\d|\border\b|\badd\b|\bmy usual\b|\bcart\b|ऑर्डर")
+# These ask to see dishes even when a price is named.
+ASKS_TO_SEE = re.compile(r"\b(?:show|suggest|ideas?|options|choices|dikha\w*)\b|दिखा")
+ASKS_TO_ORDER = re.compile(r"\border\b|\badd\b|\bmy usual\b|\bcart\b|ऑर्डर")
 ASKS_TO_REMOVE = re.compile(
     r"\b(?:remove|delete|take (?:\w+ ){0,4}(?:out|off)|hata\w*|nikal\w*)\b|हटा|निकाल"
 )
@@ -196,7 +198,9 @@ def wants_another(message: str) -> bool:
 
 def wants_ideas(message: str) -> bool:
     text = message.lower()
-    return bool(WANTS_IDEAS.search(text)) and not NAMES_A_LIMIT.search(text)
+    if not WANTS_IDEAS.search(text) or ASKS_TO_ORDER.search(text):
+        return False
+    return bool(ASKS_TO_SEE.search(text)) or not re.search(r"\d", text)
 
 
 def asks_to_remove(message: str) -> bool:

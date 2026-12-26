@@ -43,8 +43,8 @@ CONNECTING_WORDS = set(
 SPELLING_MATCH_SCORE = 0.8
 # Everyday words that look like a misspelled allergen, such as 'salty' and 'satay'.
 NOT_MISSPELLED = set(
-    "attach batter better bitter break broad butternut claim finish flavour floor ground handle "
-    "manner pasta ready salty".split()
+    "attach batter better bitter board bored break broad butternut claim finish flavour floor "
+    "ground handle manner pasta read ready salty".split()
 )
 # Endings that name what is left out, such as 'glutenfree' and 'eggless'.
 JOINED_ENDINGS = ("free", "less")

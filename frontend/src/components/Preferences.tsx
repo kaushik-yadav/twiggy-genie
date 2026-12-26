@@ -1,11 +1,12 @@
 import { Lock } from 'lucide-react'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { ApiError, callApi } from '../api'
 import { isDemo } from '../demos'
 import { ALLERGENS, DIETS } from '../food'
 import { allergenName } from '../format'
 import type { Cart, Profile } from '../types'
-import { INPUT_LOOK, Notice } from './ui'
+import { MoneyField } from './MoneyField'
+import { Notice } from './ui'
 
 interface Props {
   profile: Profile
@@ -49,6 +50,7 @@ function Chip({ name, isOn, isLocked, isBusy, onClick }: {
 export function Preferences({ profile, cart, isBusy, onProfile, onCart }: Props) {
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState('')
+  const moneyId = useId()
   const isShared = isDemo(profile)
   const isLocked = isBusy || isSaving
   const allergensOfChat = cart.applied_allergens.filter((name) => !profile.allergens.includes(name))
@@ -83,8 +85,7 @@ export function Preferences({ profile, cart, isBusy, onProfile, onCart }: Props)
     else void save({ account: { allergens: [...inAccount, allergen] } })
   }
 
-  function savePrice(text: string): void {
-    const maxTotal = text ? Number(text) : null
+  function savePrice(maxTotal: number | null): void {
     if (maxTotal !== cart.max_total) void save({ chat: { max_total: maxTotal } })
   }
 
@@ -125,29 +126,18 @@ export function Preferences({ profile, cart, isBusy, onProfile, onCart }: Props)
           ))}
         </div>
       </div>
-      <form
-        className="grid gap-1.5"
-        onSubmit={(event) => {
-          event.preventDefault()
-          savePrice(event.currentTarget.querySelector('input')!.value)
-        }}
-      >
-        <label htmlFor="most-to-spend" className="font-medium">
+      <div className="grid gap-1.5">
+        <label htmlFor={moneyId} className="font-medium">
           Most to spend in this chat
         </label>
-        <input
-          key={cart.max_total}
-          id="most-to-spend"
-          type="number"
-          min={1}
-          max={1000000}
-          placeholder="₹, no limit"
-          className={INPUT_LOOK}
-          disabled={isLocked}
-          defaultValue={cart.max_total ?? ''}
-          onBlur={(event) => event.target.validity.valid && savePrice(event.target.value)}
+        <MoneyField
+          id={moneyId}
+          amount={cart.max_total}
+          isLocked={isLocked}
+          emptyText="No limit"
+          onDone={savePrice}
         />
-      </form>
+      </div>
       {error && <Notice isBad>{error}</Notice>}
       <p className="text-[0.95rem] leading-snug text-soft" role="status">
         {isSaving

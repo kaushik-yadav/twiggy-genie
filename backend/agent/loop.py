@@ -191,6 +191,8 @@ class GenieTurn:
         self.price_limit: int | None = None
         self.dish_limit: int | None = None
         self.tracked_order: dict | None = None
+        # True when they asked for the cheapest or fastest first.
+        self.is_sorted_by_wish = False
         # What a search did not find, and the other dishes found after that.
         self.not_found = ""
         self.substitutes: set[str] = set()
@@ -233,6 +235,8 @@ class GenieTurn:
             return
         if asks_for_review(message) and await self.review_order():
             return
+        if await self.add_tapped_dish(message):
+            return
         if not pending and asks_to_cancel(message) and await self.cancel_latest_order():
             return
         reply = read_reply(message, pending["action"]) if pending else None
@@ -272,6 +276,44 @@ class GenieTurn:
         if not result.ok:
             self.note(f"The order cannot be placed yet: {result.error_message}")
         return result.ok
+
+    async def add_tapped_dish(self, message: str) -> bool:
+        """The button on an offered dish says exactly which one, so no model has to read it."""
+        offers = [card for card in self.last_answer()["cards"] if card["type"] == "offer"]
+        dish = cards.find_tapped_dish(message, offers[-1] if offers else None)
+        if not dish:
+            return False
+        await self.load_cart()
+        arguments = {"dish_id": dish["dish_id"], "replace_cart": True}
+        arguments["quantity"] = read_count(offers[-1].get("portions"))
+        is_in_cart = any(item["dish_id"] == dish["dish_id"] for item in self.cart["items"])
+        if not is_in_cart and await self.refuse_above_limit(dish, arguments["quantity"]):
+            return True
+        result = None if is_in_cart else await self.add_to_cart(arguments)
+        if self.chat.pending:
+            # The cart holds another restaurant, so the user is asked first.
+            self.finished = True
+            return True
+        if result and not result.ok:
+            return False
+        await self.say(self.phrases.get("added"))
+        preview = await self.preview_order({})
+        if not preview.ok:
+            # The model must not repair a cart that a tap has just filled.
+            self.finished = True
+            await self.say(preview.error_message)
+        return True
+
+    async def refuse_above_limit(self, dish: dict, quantity: int) -> bool:
+        """Say no before the cart changes. Dishes from another restaurant would be replaced."""
+        is_same_restaurant = dish["restaurant_name"] == self.cart.get("restaurant_name")
+        total = dish["price"] * quantity + (self.cart["total"] if is_same_restaurant else 0)
+        if not self.costs_too_much(total):
+            return False
+        self.finished = True
+        amounts = {"total": cards.rupees(total), "limit": cards.rupees(self.price_limit)}
+        await self.say(self.phrases.get("too_much_to_add", dish=dish["name"], **amounts))
+        return True
 
     async def cancel_latest_order(self) -> bool:
         """Answer 'cancel it' from the real order. False when it is about the cart."""
@@ -394,6 +436,7 @@ class GenieTurn:
 
     def remember_search(self, arguments: dict, body: dict) -> None:
         """After a search finds nothing, dishes the user did not name are only substitutes."""
+        self.is_sorted_by_wish = arguments.get("sort_by") in ("rating", "eta", "price")
         wanted = f"{arguments.get('query') or ''} {arguments.get('cuisine') or ''}".strip()
         if wanted and not body["restaurants"]:
             self.not_found = self.not_found or wanted
@@ -442,6 +485,7 @@ class GenieTurn:
                 if dish["can_order"]:
                     shown = {name: dish[name] for name in cards.DISH_FIELDS}
                     shown["restaurant_name"] = restaurant["name"]
+                    shown["distance_km"] = restaurant.get("distance_km")
                     self.seen_dishes[dish["dish_id"]] = shown
                     self.sources[dish["dish_id"]] = body
 
@@ -452,6 +496,13 @@ class GenieTurn:
         if pending["action"] == PLACE_ORDER:
             await self.place_order(pending)
             return
+        if pending["action"] == "add_to_cart":
+            # The limit may be newer than the question.
+            await self.load_cart()
+            dish = self.find_seen_dish(pending["arguments"]["dish_id"])
+            quantity = read_count(pending["arguments"].get("quantity"))
+            if dish and await self.refuse_above_limit(dish, quantity):
+                return
         result = await self.use_tool(pending["action"], pending["arguments"])
         if not result.ok:
             self.note(f"The user said yes, but Twiggy refused: {result.error_message}")
@@ -621,7 +672,9 @@ class GenieTurn:
         saved = await self.use_tool("save_limits", limits)
         if not saved.ok:
             raise RuntimeError("A limit in the message could not be saved")
-        names = cards.describe_named_limits(limits)
+        diets = [limits["diet"]] if "diet" in limits else []
+        allergens = limits.get("exclude_allergens", [])
+        names = cards.name_limits(diets, allergens, limits.get("max_total"))
         await self.say(self.phrases.get("kept_to_be_safe", limits=names))
 
     async def run_model(self, scope_check: asyncio.Task[Scope]) -> None:
@@ -687,12 +740,7 @@ class GenieTurn:
 
     async def add_context(self) -> None:
         """Tell the model the real cart, so 'make it two' never works on a remembered one."""
-        cart = await self.tools.call("view_cart", {})
-        if cart.ok:
-            self.cart = cart.body
-            self.items_before = cart.body["items"]
-            self.price_limit = cart.body["max_total"]
-            await self.emit({"type": "cart", "cart": cart.body})
+        cart = await self.load_cart()
         facts = json.dumps(self.context, ensure_ascii=False)
         state = f"User: {facts}\nCart now: {text_for_model(cart)}"
         if not self.can_ask:
@@ -719,6 +767,15 @@ class GenieTurn:
         # Placed just before the user's message, so the longer part before it can be cached.
         position = max(i for i, entry in enumerate(self.entries) if entry.role == "user")
         self.entries.insert(position, Message("note", state))
+
+    async def load_cart(self) -> ToolResult:
+        cart = await self.tools.call("view_cart", {})
+        if cart.ok:
+            self.cart = cart.body
+            self.items_before = cart.body["items"]
+            self.price_limit = cart.body["max_total"]
+            await self.emit({"type": "cart", "cart": cart.body})
+        return cart
 
     def explain_wish(self) -> str:
         """Facts for the few wishes the model often gets wrong."""
@@ -893,17 +950,53 @@ class GenieTurn:
             return failed("PRICE_LIMIT", message)
         self.finished = True
         options = self.phrases.get("some_options")
-        await self.say_checked(str(arguments.get("message") or options), options)
         shown = dishes[:5]
-        await self.show(cards.offer_card(shown, self.describe_offer_safety(shown)))
+        if wants_ideas(self.message):
+            shown = self.vary_dishes(shown, portions)
+        # The model's sentence may be about a dish that was replaced.
+        message = options if shown != dishes[:5] else str(arguments.get("message") or options)
+        if not self.is_sorted_by_wish:
+            shown = cards.rank_dishes(shown)
+        safety = self.describe_offer_safety(shown)
+        await self.say_checked(
+            self.explain_only_dish(shown, safety) or message,
+            options,
+        )
+        await self.show(cards.offer_card(shown, safety, portions))
         return ToolResult(True, {})
+
+    def vary_dishes(self, dishes: list[dict], portions: int) -> list[dict]:
+        """Replace a second size of the same dish with another dish from the same search."""
+        source = self.sources[dishes[0]["dish_id"]]
+        if "restaurants" not in source:
+            return dishes
+        old_ids = self.list_shown_ids() if wants_another(self.message) else []
+        others = [
+            dish
+            for dish_id, dish in self.seen_dishes.items()
+            if self.sources[dish_id] is source
+            and dish_id not in old_ids
+            and dish not in dishes
+            and not self.is_too_expensive(dish, portions)
+        ]
+        return cards.pick_different([*dishes, *cards.rank_dishes(others)], len(dishes))
+
+    def explain_only_dish(self, dishes: list[dict], safety: dict) -> str:
+        """Three restaurants with one dish are no real choice, so say why nothing else is there."""
+        only_dish = self.sources[dishes[0]["dish_id"]].get("only_dish")
+        count = safety["left_out_for_allergy"] + safety["left_out_for_diet"]
+        names = {dish["name"].split(" (")[0] for dish in dishes}
+        if names != {only_dish} or not count:
+            return ""
+        limits = cards.name_limits(safety["diets"], safety["allergens"])
+        return self.phrases.get("only_dish", dish=only_dish, count=count, limits=limits)
 
     def count_left_out(self, dishes: list[dict]) -> dict[str, int]:
         """Only told when one search found every dish, because counts of two searches overlap."""
         sources = [self.sources.get(dish["dish_id"]) for dish in dishes]
         if not sources[0] or any(source is not sources[0] for source in sources):
             return {}
-        return sources[0].get("left_out_dishes", {})
+        return sources[0].get("unsafe_dishes", {})
 
     def describe_offer_safety(self, dishes: list[dict]) -> dict:
         """Only the limits that were applied to every dish shown."""
