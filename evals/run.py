@@ -97,7 +97,7 @@ async def read_final_state(site: str, token: str) -> tuple[dict, dict | None]:
     return cart.body, order.body if order.ok else None
 
 
-async def send(site: str, token: str, chat, intent: dict, message: str) -> Turn:
+async def send(site: str, token: str, chat, intent: dict, message: str, is_call: bool) -> Turn:
     from backend.agent.loop import GenieTurn
     from backend.agent.tools import connect_tools
 
@@ -107,7 +107,7 @@ async def send(site: str, token: str, chat, intent: dict, message: str) -> Turn:
     context = await asyncio.to_thread(build_context, intent["profile"])
     started = time.perf_counter()
     async with connect_tools(f"{site}/mcp", token) as tools:
-        turn = GenieTurn(chat, context, tools, ignore)
+        turn = GenieTurn(chat, context, tools, ignore, is_call=is_call)
         await turn.run(message)
         seconds = time.perf_counter() - started
         has_order = (await tools.call("track_order", {})).ok
@@ -123,20 +123,22 @@ async def send(site: str, token: str, chat, intent: dict, message: str) -> Turn:
     )
 
 
-async def run_intent(site: str, http: httpx.AsyncClient, intent: dict) -> dict:
+async def run_intent(site: str, http: httpx.AsyncClient, intent: dict, is_call: bool) -> dict:
     from backend.models import Chat
 
     response = await http.post(f"{site}/api/eval/token", json=intent["profile"])
     token = response.raise_for_status().json()["token"]
     chat = Chat(id="eval", user_id="eval", messages=[], pending=None, asked_last_turn=False)
     if "messages" in intent:
-        turns = [await send(site, token, chat, intent, text) for text in intent["messages"]]
+        turns = [
+            await send(site, token, chat, intent, text, is_call) for text in intent["messages"]
+        ]
         cart, order = await read_final_state(site, token)
         return describe(intent, turns, score_conversation(intent, turns, cart, order))
     turns = []
     message = intent["text"]
     while message and len(turns) < MAX_MESSAGES:
-        turns.append(await send(site, token, chat, intent, message))
+        turns.append(await send(site, token, chat, intent, message, is_call))
         message = next_message(intent, turns[-1])
     return describe(intent, turns, score(intent, turns))
 
@@ -212,12 +214,12 @@ def summarise(rows: list[dict]) -> dict:
     }
 
 
-async def run_all(site: str, intents: list[dict], at_once: int) -> list[dict]:
+async def run_all(site: str, intents: list[dict], at_once: int, is_call: bool) -> list[dict]:
     limit = asyncio.Semaphore(at_once)
 
     async def run_one(intent: dict) -> dict:
         async with limit:
-            row = await run_intent(site, http, intent)
+            row = await run_intent(site, http, intent, is_call)
         problems = "; ".join(row["failures"] + row["violations"])
         print(f"{row['id']:>3} {'pass' if row['succeeded'] else 'FAIL'}  {row['text']}  {problems}")
         return row
@@ -231,6 +233,7 @@ def main() -> None:
     parser.add_argument("--site", help="Use a running site instead of a local server")
     parser.add_argument("--ids", type=int, nargs="*", help="Only these intents")
     parser.add_argument("--at-once", type=int, default=10)
+    parser.add_argument("--call", action="store_true", help="Answer as in a voice call")
     parser.add_argument("--output", type=Path, default=EVAL_FOLDER / "results.json")
     options = parser.parse_args()
     use_test_database()
@@ -240,10 +243,10 @@ def main() -> None:
     everything = samples + extras + conversations
     intents = [row for row in everything if not options.ids or row["id"] in options.ids]
     if options.site:
-        rows = asyncio.run(run_all(options.site, intents, options.at_once))
+        rows = asyncio.run(run_all(options.site, intents, options.at_once, options.call))
     else:
         with local_server() as site:
-            rows = asyncio.run(run_all(site, intents, options.at_once))
+            rows = asyncio.run(run_all(site, intents, options.at_once, options.call))
     groups = {"sample": samples, "extra_injection": extras, "conversations": conversations}
     summary = {}
     for name, members in groups.items():

@@ -76,6 +76,8 @@ class User(Base):
     is_eval: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = mapped_column(default=utc_now)
     address: Mapped["Address"] = relationship(back_populates="user", cascade="all, delete-orphan")
+    # Only for loading both at once. A cart is made and changed in the cart service.
+    cart: Mapped["Cart | None"] = relationship(viewonly=True)
 
 
 class Address(Base):
@@ -92,7 +94,7 @@ class Address(Base):
 
 
 class AccessToken(Base):
-    """A web session, an MCP token or a short Genie token. Only the SHA-256 hash is stored."""
+    """A web session or an MCP token. Only the SHA-256 hash is stored."""
 
     __tablename__ = "access_tokens"
     __table_args__ = (CheckConstraint("kind in ('session', 'mcp', 'genie')", name="kind_known"),)

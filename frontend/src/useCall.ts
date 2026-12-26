@@ -1,31 +1,33 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { ApiError } from './api'
-import { describeMicrophoneProblem, openEar, type Ear } from './ear'
-import { loadClips, measureSpeech, playClip, speakAnswer, stopSpeaking, type Clip, type Reading } from './speech'
+import { describeMicrophoneProblem, mustAskForMicrophone, openEar, type Ear } from './ear'
+import { ScriptContext } from './script'
+import { loadClips, measureSpeech, playClip, Speech, type Reading } from './speech'
+import type { Message } from './types'
 import { hasPlacedOrder, type useChat } from './useChat'
 
 const CHECK_EVERY_MS = 50
-const PAUSE_AFTER_WORDS_MS = 1100
+const PAUSE_AFTER_WORDS_MS = 900
 // The words end with a full stop or a question mark, so this really is the end.
-const PAUSE_AFTER_SENTENCE_MS = 750
+const PAUSE_AFTER_SENTENCE_MS = 400
+// 'Yes... wait' must not place an order.
+const PAUSE_AFTER_YES_MS = 800
 // 'Two dosas and' is not finished, so the user gets longer to think.
-const PAUSE_IN_SENTENCE_MS = 2400
-const PAUSE_AFTER_NEW_WORDS_MS = 350
+const PAUSE_IN_SENTENCE_MS = 2000
 const FINISHED = /[.?!।]\s*$/
+const YES = /^\W*(yes|yeah|yep|ok|okay|sure|confirm|place|haan?|ji|theek|हाँ|हां|जी|ठीक|ओके)/iu
 // In a loud room there is never silence, but the words stop.
 const NO_NEW_WORDS_MS = 3500
 const NOBODY_THERE_MS = 45_000
 // After an order there is mostly nothing left to say.
 const NOTHING_MORE_MS = 8000
-const WAITING_CLIPS: Clip[] = ['oneSecond', 'oneMoment', 'justASecond']
-const LOWEST_SPEECH_LEVEL = 0.01
 // Higher while Genie speaks, because a little of its own voice comes back.
 const LOWEST_INTERRUPTION_LEVEL = 0.03
 const INTERRUPTION_MS = 250
 const ECHO_FADES_MS = 400
 const UNFINISHED = /(?:,|\b(?:and|or|with|without|for|the|a|an|to|under|but|aur|ya|ke|ka|ki|se|mein|lekin)|और|या|के|का|की|से|में|लेकिन)\s*$/i
 
-export type CallStage = 'starting' | 'listening' | 'thinking' | 'speaking' | 'ended'
+export type CallStage = 'starting' | 'asking' | 'listening' | 'thinking' | 'speaking' | 'ended'
 type EndReason = 'silence' | 'time' | 'lost' | 'ordered' | 'goodbye'
 
 const END_NOTES: Record<EndReason, string> = {
@@ -40,6 +42,21 @@ const TAP_NOTE = 'I could not read everything out. Please check it and tap the b
 
 function sleep(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds))
+}
+
+function findQuestions(answer: Message | null): string[] {
+  return (answer?.cards ?? []).flatMap((card) => ('question' in card ? [card.question] : []))
+}
+
+function readOut(answer: Message | null): string {
+  return [answer?.text ?? '', ...findQuestions(answer)].join(' ')
+}
+
+/** How long the user must be quiet before these words count as finished. */
+function pauseAfter(words: string, hasQuestion: boolean): number {
+  if (UNFINISHED.test(words)) return PAUSE_IN_SENTENCE_MS
+  if (hasQuestion && YES.test(words)) return PAUSE_AFTER_YES_MS
+  return FINISHED.test(words) ? PAUSE_AFTER_SENTENCE_MS : PAUSE_AFTER_WORDS_MS
 }
 
 /** A call: listen, let Genie act, read its answer aloud, and listen again. */
@@ -60,19 +77,21 @@ export function useCall(chat: ReturnType<typeof useChat>) {
   const wantsToTalk = useRef(false)
   // Kept when the user calls again, because the question is still waiting.
   const isQuestionHeard = useRef(true)
+  const script = useContext(ScriptContext)
+  const scriptNow = useRef(script)
+  scriptNow.current = script
   const newest = useRef(chat)
   newest.current = chat
 
   useEffect(() => {
     const control = new AbortController()
     const { signal } = control
-    let words = ''
     let wordsChangedAt = 0
     let endsAt = Infinity
     let endReason: EndReason | null = null
     let isClosed = false
     let hasOrdered = false
-    let turns = 0
+    let problem: unknown = null
 
     function show(next: CallStage): void {
       stageNow.current = next
@@ -81,31 +100,35 @@ export function useCall(chat: ReturnType<typeof useChat>) {
 
     /** Wait until the user has finished a sentence, tapped a card, or left. */
     async function listen(active: Ear): Promise<void> {
-      const startedAt = performance.now()
-      let lastLoudAt = startedAt
+      let mutedMs = 0
       while (!signal.aborted && tapped.current === null) {
         await sleep(CHECK_EVERY_MS)
         const now = performance.now()
-        const { level, noise } = active.measure()
-        active.setGate(!muted.current)
-        if (!muted.current && level > Math.max(LOWEST_SPEECH_LEVEL, noise * 3)) lastLoudAt = now
-        if (muted.current && !words) lastLoudAt = now
+        const { text, quietMs, isSettled } = active.hear()
+        // Someone with a muted microphone is still there.
+        if (muted.current) mutedMs = quietMs
+        const silentMs = quietMs - mutedMs
         if (now > endsAt) endReason = 'time'
-        else if (!words && hasOrdered && now - lastLoudAt > NOTHING_MORE_MS) endReason = 'ordered'
-        else if (!words && now - lastLoudAt > NOBODY_THERE_MS) endReason = 'silence'
+        else if (!text && hasOrdered && silentMs > NOTHING_MORE_MS) endReason = 'ordered'
+        else if (!text && silentMs > NOBODY_THERE_MS) endReason = 'silence'
         if (endReason) return
-        const pauseAfterWords = FINISHED.test(words) ? PAUSE_AFTER_SENTENCE_MS : PAUSE_AFTER_WORDS_MS
-        const pause = UNFINISHED.test(words) ? PAUSE_IN_SENTENCE_MS : pauseAfterWords
-        const isQuiet = now - lastLoudAt > pause && now - wordsChangedAt > PAUSE_AFTER_NEW_WORDS_MS
-        if (words && (isQuiet || now - wordsChangedAt > NO_NEW_WORDS_MS)) return
+        const hasQuestion = isQuestionHeard.current && newest.current.currentAskId() !== null
+        const isFinished = isSettled && quietMs >= pauseAfter(text, hasQuestion)
+        if (text && (isFinished || now - wordsChangedAt > NO_NEW_WORDS_MS)) return
       }
     }
 
+    /** True when the user went on speaking after we took their sentence. */
+    async function isGoingOn(active: Ear): Promise<boolean> {
+      while (!active.hear().isSettled && !signal.aborted) await sleep(CHECK_EVERY_MS)
+      return active.hear().text !== ''
+    }
+
     /** Stops early when the user speaks or taps. */
-    async function speak(active: Ear, chatId: string, fallback: string): Promise<Reading> {
+    async function waitForSpeech(active: Ear, speech: Speech): Promise<Reading> {
       let isDone = false
       let loudMs = 0
-      const speaking = speakAnswer(chatId, fallback).finally(() => {
+      void speech.reading.then(() => {
         isDone = true
       })
       while (!isDone && !signal.aborted) {
@@ -113,31 +136,39 @@ export function useCall(chat: ReturnType<typeof useChat>) {
         const { level, noise } = active.measure()
         const isLoud = !muted.current && level > Math.max(LOWEST_INTERRUPTION_LEVEL, noise * 5)
         loudMs = isLoud ? loudMs + CHECK_EVERY_MS : 0
-        if (loudMs >= INTERRUPTION_MS || wantsToTalk.current || tapped.current !== null) stopSpeaking()
+        if (loudMs >= INTERRUPTION_MS || wantsToTalk.current || tapped.current !== null) speech.stop()
       }
-      return speaking
+      return speech.reading
     }
 
     async function run(): Promise<void> {
       const onWords = (text: string) => {
-        words = text
         wordsChangedAt = performance.now()
-        setHeard(text)
+        if (text) setHeard(text)
       }
-      loadClips()
-      const active = await openEar('call', signal, onWords, () => {
-        endReason ??= 'lost'
-        control.abort()
+      loadClips(scriptNow.current)
+      if (await mustAskForMicrophone()) show('asking')
+      const active = await openEar('call', signal, {
+        onWords,
+        onConnected: (seconds) => {
+          endsAt = performance.now() + (seconds - 5) * 1000
+        },
+        onLost: (error) => {
+          if (error) problem = error
+          else endReason ??= 'lost'
+          control.abort()
+        },
       })
       ear.current = active
-      endsAt = performance.now() + (active.secondsAllowed - 5) * 1000
+      active.setMuted(muted.current)
       const timer = setInterval(() => {
-        setSecondsLeft(Math.max(0, Math.round((endsAt - performance.now()) / 1000)))
+        if (endsAt < Infinity) setSecondsLeft(Math.max(0, Math.round((endsAt - performance.now()) / 1000)))
       }, 1000)
       signal.addEventListener('abort', () => clearInterval(timer))
+      let hasMoreToSay = false
       while (!signal.aborted && !endReason) {
-        words = ''
-        setHeard('')
+        if (!hasMoreToSay) setHeard('')
+        hasMoreToSay = false
         wantsToTalk.current = false
         show('listening')
         await listen(active)
@@ -145,54 +176,63 @@ export function useCall(chat: ReturnType<typeof useChat>) {
         show('thinking')
         const tap = tapped.current
         tapped.current = null
-        if (tap !== null) active.dropSentence()
-        const message = (tap ?? (await active.finishSentence(FINISHED.test(words)))).trim().slice(0, 500)
+        const message = (tap ?? (await active.finishSentence())).trim().slice(0, 500)
+        // Still listening, because a short pause is not always the end.
+        active.startSentence()
         if (!message || signal.aborted) continue
         // A yes only counts when the user heard the whole question, or tapped its button.
         const askId = !isQuestionHeard.current && tap === null ? null : newest.current.currentAskId()
         setNote('')
-        // Heard at once, so the user knows that Genie is at work.
-        let waiting = Promise.resolve()
-        const onTaken = (isQuick: boolean) => {
-          if (isQuick) return
-          waiting = playClip(WAITING_CLIPS[turns++ % WAITING_CLIPS.length], signal)
-        }
-        const answer = await newest.current.send(message, { askId, isCall: true, onTaken })
-        await waiting
+        const speech = new Speech()
+        signal.addEventListener('abort', () => speech.stop())
+        const answering = newest.current.send(message, { askId, speech })
         isQuestionHeard.current = false
+        void answering.then((answer) => {
+          // Nothing was sent, so no speech will come either.
+          if (!answer || answer.error) speech.take({ type: 'spoken', is_whole: false })
+        })
+        await speech.isReady
+        hasMoreToSay = await isGoingOn(active)
+        if (hasMoreToSay) speech.stop()
+        else {
+          active.pauseSentence()
+          show('speaking')
+          speech.begin(async () => readOut(await answering))
+        }
+        const reading = await waitForSpeech(active, speech)
+        const isInterrupted = reading === 'interrupted'
+        if (isInterrupted && !hasMoreToSay) active.startSentence(true)
+        const answer = await answering
         if (signal.aborted) break
         if (answer?.error) setNote(answer.error)
-        const { current: chatId } = newest.current.chatId
-        if (!answer || answer.error || !chatId) continue
-        show('speaking')
-        const questions = answer.cards.map((card) => ('question' in card ? card.question : ''))
-        const reading = await speak(active, chatId, [answer.text, ...questions].join(' '))
+        const questions = findQuestions(answer)
         isQuestionHeard.current = reading === 'whole'
-        if (reading === 'partly' && questions.some(Boolean)) setNote(TAP_NOTE)
-        if (answer.isGoodbye) endReason ??= 'goodbye'
-        hasOrdered = hasPlacedOrder(answer)
-        if (reading !== 'interrupted') await sleep(ECHO_FADES_MS)
+        if (reading === 'partly' && questions.length > 0) setNote(TAP_NOTE)
+        if (answer?.isGoodbye && !hasMoreToSay) endReason ??= 'goodbye'
+        hasOrdered = answer !== null && hasPlacedOrder(answer)
+        if (isInterrupted) continue
+        await sleep(ECHO_FADES_MS)
+        active.startSentence()
       }
     }
 
     run()
-      .then(() => (endReason === 'ordered' ? playClip('goodbye', signal) : undefined))
+      .then(() => (endReason === 'ordered' ? playClip('goodbye') : undefined))
       .catch((error) => {
-        if (!isClosed && !signal.aborted) setNote(error instanceof ApiError ? error.message : describeMicrophoneProblem(error))
+        if (!signal.aborted) problem = error
       })
       .finally(() => {
         if (isClosed) return
         control.abort()
         ear.current = null
-        stopSpeaking()
-        if (endReason) setNote(END_NOTES[endReason])
+        if (problem) setNote(problem instanceof ApiError ? problem.message : describeMicrophoneProblem(problem))
+        else if (endReason) setNote(END_NOTES[endReason])
         setIsDone(endReason === 'ordered' || endReason === 'goodbye')
         show('ended')
       })
     return () => {
       isClosed = true
       control.abort()
-      stopSpeaking()
     }
   }, [attempt])
 
@@ -217,6 +257,7 @@ export function useCall(chat: ReturnType<typeof useChat>) {
     },
     switchMute: () => {
       muted.current = !muted.current
+      ear.current?.setMuted(muted.current)
       setIsMuted(muted.current)
     },
     callAgain: () => {

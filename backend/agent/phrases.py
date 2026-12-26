@@ -1,4 +1,5 @@
 import re
+from functools import lru_cache
 from typing import Literal
 
 from backend.services.words import split_words
@@ -36,6 +37,7 @@ PHRASES = {
     ),
     "added": ("Good choice.", "Badhiya choice."),
     "some_options": ("Here are some options.", "Yeh kuch options hain."),
+    "good_match": ("This one looks good.", "Yeh wala badhiya rahega."),
     "what_to_eat": ("What do you feel like eating?", "Kya khana chahenge?"),
     "order_placed": (
         "Done! Your order from {restaurant} is placed.",
@@ -168,6 +170,7 @@ HINDI_PHRASES = {
     "only_dish": "आपकी लिमिट के साथ सिर्फ़ {dish} मिला: {limits}।",
     "added": "बढ़िया चुनाव।",
     "some_options": "ये कुछ ऑप्शन हैं।",
+    "good_match": "यह वाला बढ़िया रहेगा।",
     "what_to_eat": "क्या खाना चाहेंगे?",
     "order_placed": "हो गया! {restaurant} से आपका ऑर्डर प्लेस हो गया।",
     "anything_else": "और कुछ चाहिए?",
@@ -219,6 +222,14 @@ HINDI_PHRASES = {
     "still_avoided": " {foods} मैं फिर भी अवॉइड करूँगा।",
     "ask_cancel": "{restaurant} का {total} वाला ऑर्डर कैंसल करने के लिए हाँ बोलिए।",
 }
+# Spoken from recordings in a call, so they are heard at once. evals/record.py makes them.
+RECORDED = [
+    "only_food", "rest_left_out", "added", "some_options", "good_match", "what_to_eat",
+    "order_placed", "anything_else", "bye_after_order", "bye_with_cart", "bye",
+    "say_yes_clearly", "allergy_removed", "order_cancelled", "cart_cleared", "what_instead",
+    "none_of_those", "no_to_place_order", "no_to_cancel_order", "no_to_clear_cart",
+    "no_to_remove_allergy", "no_to_add_to_cart",
+]  # fmt: skip
 HINGLISH_WORDS = {
     "aaj", "aap", "abhi", "accha", "aur", "badal", "batao", "bhai", "bhi", "chahiye", "dena",
     "dikhao", "dusra", "ek", "haan", "hai", "hain", "hoon", "hun", "kahan", "kar", "kardo",
@@ -245,11 +256,30 @@ def find_language(messages: list[str], script: Script) -> Language:
     return script if is_hinglish(messages) else "english"
 
 
+def translate(name: str) -> dict[Language, str]:
+    english, hinglish = PHRASES[name]
+    return {"english": english, "hinglish": hinglish, "hindi": HINDI_PHRASES[name]}
+
+
+def split_sentences(text: str) -> list[str]:
+    return re.split(r"(?<=[.!?।])\s+", text)
+
+
+@lru_cache
+def list_clips() -> dict[str, str]:
+    """The recording of each fixed sentence. One with a name or a price in it has none."""
+    clips = {}
+    for name in RECORDED:
+        for language, text in translate(name).items():
+            for number, sentence in enumerate(split_sentences(text)):
+                if "{" not in sentence:
+                    clips.setdefault(sentence, f"{language}-{name.replace('_', '-')}-{number}")
+    return clips
+
+
 class Phrases:
     def __init__(self, language: Language = "english"):
         self.language = language
 
     def get(self, name: str, **values: str) -> str:
-        english, hinglish = PHRASES[name]
-        sentences = {"english": english, "hinglish": hinglish, "hindi": HINDI_PHRASES[name]}
-        return sentences[self.language].format(**values)
+        return translate(name)[self.language].format(**values)

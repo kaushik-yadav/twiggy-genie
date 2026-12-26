@@ -8,17 +8,18 @@ from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
+from backend.agent import voice
 from backend.agent.loop import GenieTurn
-from backend.agent.replies import read_goodbye
-from backend.agent.tools import connect_tools
+from backend.agent.speaker import Speaker
+from backend.agent.tools import connect_own_tools
 from backend.api.dependencies import AccountOwner, Database, client_ip
 from backend.api.streaming import NO_BUFFERING, format_event
-from backend.config import get_settings
-from backend.database import SessionLocal
+from backend.database import SessionLocal, read_only
 from backend.errors import TwiggyError
 from backend.models import Chat, User
 from backend.schemas import ChatInput, RecordId
-from backend.services import accounts, carts, catalogue, chat_limits, chats, orders
+from backend.services import carts, catalogue, chat_limits, chats, orders
+from backend.services.chat_limits import VoiceCharge
 from backend.views import show_usual_order
 
 TURN_SECONDS = 90
@@ -50,20 +51,10 @@ def describe_user(db: Database, user: User) -> dict:
     }
 
 
-def issue_genie_token(user_id: str) -> str:
+def load_context(user: User) -> dict:
     with SessionLocal() as db:
-        token, _ = accounts.issue_token(db, user_id, "genie", "Genie")
-    return token
-
-
-def delete_genie_token(token: str) -> None:
-    with SessionLocal() as db:
-        accounts.delete_token(db, token)
-
-
-def load_context(user_id: str) -> dict:
-    with SessionLocal() as db:
-        return describe_user(db, db.get_one(User, user_id))
+        read_only(db)
+        return describe_user(db, user)
 
 
 def save_turn(chat: Chat, microdollars: int) -> None:
@@ -73,17 +64,50 @@ def save_turn(chat: Chat, microdollars: int) -> None:
         chats.finish_turn(db, chat)
 
 
-async def answer(chat: Chat, body: ChatInput, events: asyncio.Queue) -> None:
+class VoiceWallet:
+    """The money for reading one answer aloud."""
+
+    def __init__(self, user: User, ip: str):
+        self.user = user
+        self.ip = ip
+        self.charge: VoiceCharge | None = None
+
+    async def pay(self) -> None:
+        await run_sync(self.take_most)
+
+    async def settle(self, letters: int) -> None:
+        await run_sync(self.give_back, letters)
+
+    def take_most(self) -> None:
+        most = voice.LONGEST_SPEECH * voice.SPEAKING_MICRODOLLARS_PER_LETTER
+        with SessionLocal() as db:
+            chat_limits.count_voice(db, self.user, self.ip, "speak")
+            self.charge = chat_limits.reserve_voice_money(db, self.user, self.ip, most)
+
+    def give_back(self, letters: int) -> None:
+        cost = letters * voice.SPEAKING_MICRODOLLARS_PER_LETTER
+        with SessionLocal() as db:
+            chat_limits.settle_voice_money(db, self.charge, cost)
+
+
+async def answer(
+    chat: Chat, user: User, body: ChatInput, events: asyncio.Queue, speaker: Speaker | None
+) -> None:
     """Run one turn, save it, and end the event stream with None."""
-    token = None
+
+    async def emit(event: dict) -> None:
+        await events.put(event)
+        if speaker:
+            speaker.take(event)
+
     turn = None
     try:
         async with asyncio.timeout(TURN_SECONDS):
-            loading = asyncio.create_task(run_sync(load_context, chat.user_id))
-            token = await run_sync(issue_genie_token, chat.user_id)
-            async with connect_tools(get_settings().genie_mcp_url, token) as tools:
+            # Only a message that needs the model waits for these facts.
+            facts = asyncio.create_task(run_sync(load_context, user))
+            async with connect_own_tools(user.id) as tools:
                 options = {"script": body.script, "is_call": body.is_call}
-                turn = GenieTurn(chat, await loading, tools, events.put, **options)
+                turn = GenieTurn(chat, facts, tools, emit, **options)
                 await turn.run(body.message)
     except Exception:
         logger.exception("Genie could not finish a turn")
@@ -92,27 +116,32 @@ async def answer(chat: Chat, body: ChatInput, events: asyncio.Queue) -> None:
             chat.pending = None
         text = "I could not finish that. If you had said yes to an order, check Orders first."
         await events.put({"type": "error", "message": text})
+    if speaker:
+        speaker.end()
     try:
         await run_sync(save_turn, chat, turn.usage.cost_microdollars if turn else 0)
     finally:
-        # The page goes on from here, so it never waits for the tidying up.
+        # The page can go on from here, while the rest is still read aloud.
         await events.put({"type": "done"})
-        try:
-            if token:
-                await run_sync(delete_genie_token, token)
-        finally:
-            await events.put(None)
+        if speaker:
+            await speaker.wait()
+        await events.put(None)
 
 
-async def stream_events(chat: Chat, body: ChatInput) -> AsyncIterator[str]:
+async def stream_events(chat: Chat, user: User, body: ChatInput, ip: str) -> AsyncIterator[str]:
     events: asyncio.Queue = asyncio.Queue()
-    task = asyncio.create_task(answer(chat, body, events))
+    speaker = Speaker(events.put, VoiceWallet(user, ip)) if body.is_call else None
+    task = asyncio.create_task(answer(chat, user, body, events, speaker))
     running_turns.add(task)
     task.add_done_callback(running_turns.discard)
-    is_quick = read_goodbye(body.message) is not None
-    await events.put({"type": "chat", "chat_id": chat.id, "is_quick": is_quick})
-    while (event := await events.get()) is not None:
-        yield format_event(event)
+    try:
+        yield format_event({"type": "chat", "chat_id": chat.id})
+        while (event := await events.get()) is not None:
+            yield format_event(event)
+    finally:
+        # The answer goes on without the page, but only a listener needs the voice.
+        if speaker:
+            speaker.stop()
 
 
 # Only a web login may chat, so test tokens cannot spend money on the model.
@@ -121,23 +150,28 @@ def send_message(
     body: ChatInput, request: Request, user: AccountOwner, db: Database
 ) -> StreamingResponse:
     """Send Genie a message. The reply is a stream of server-sent events."""
+    ip = client_ip(request)
     # Claimed before counting, so a wrong or busy chat never uses up a limit.
-    chat = chats.claim_chat(db, user, body.chat_id, body.ask_id) if body.chat_id else None
+    if body.chat_id:
+        chat = chats.claim_chat(db, user, body.chat_id, body.ask_id, body.message)
+    else:
+        chat = chats.create_chat(db, user, body.message)
     try:
-        chat_limits.count_message(db, user, client_ip(request))
+        # Saves the message and its count together, or neither of them.
+        chat_limits.count_message(db, user, ip)
     except TwiggyError:
-        if chat:
-            chats.release_refused_chat(db, chat)
+        db.rollback()
+        if body.chat_id:
+            chats.drop_question(db, user, body.chat_id)
         raise
-    if chat is None:
-        chat = chats.create_chat(db, user)
-        if not body.keep_limits:
-            carts.start_new_chat(db, user)
-    chats.save_message(db, chat, body.message)
+    if not body.chat_id and not body.keep_limits:
+        carts.start_new_chat(db, user)
     # Hand the connection back now, or a few open streams would use up all of them.
     db.close()
+    # The turn adds the message itself.
+    chat.messages = chat.messages[:-1]
     return StreamingResponse(
-        stream_events(chat, body), media_type="text/event-stream", headers=NO_BUFFERING
+        stream_events(chat, user, body, ip), media_type="text/event-stream", headers=NO_BUFFERING
     )
 
 

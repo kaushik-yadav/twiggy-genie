@@ -2,8 +2,9 @@ import re
 
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
+from backend.database import read_only
 from backend.errors import TwiggyError
 from backend.geo import travel_minutes
 from backend.models import Cart, CartItem, Confirmation, Dish, Restaurant, User
@@ -26,18 +27,48 @@ from backend.services.policy import (
     normalise_diet,
 )
 
+WITH_DISHES = joinedload(Cart.items).joinedload(CartItem.dish).joinedload(Dish.restaurant)
 MAX_QUANTITY = 50
 MAX_CHAT_ALLERGENS = 50
 
 
 def get_cart(db: Session, user: User, lock: bool = False) -> Cart:
     """Load the user's cart, creating it when missing. A lock makes other changes wait."""
-    new_cart = insert(Cart).values(user_id=user.id, extra_diets=[], extra_allergens=[], version=0)
-    db.execute(new_cart.on_conflict_do_nothing())
-    statement = select(Cart).where(Cart.user_id == user.id)
-    if lock:
-        statement = statement.with_for_update().execution_options(populate_existing=True)
-    return db.scalars(statement).one()
+    find = lock_cart if lock else read_cart
+    cart = find(db, user.id)
+    if cart is None:
+        values = {"user_id": user.id, "extra_diets": [], "extra_allergens": [], "version": 0}
+        db.execute(insert(Cart).values(**values).on_conflict_do_nothing())
+        db.commit()
+        cart = find(db, user.id)
+    return cart
+
+
+def read_cart(db: Session, user_id: str) -> Cart | None:
+    """The cart with its dishes, or the one this session has read already."""
+    return db.get(Cart, user_id, options=[WITH_DISHES])
+
+
+def lock_cart(db: Session, user_id: str) -> Cart | None:
+    """The dishes are read again when they changed while we waited for the lock."""
+    known = db.identity_map.get(db.identity_key(Cart, user_id))
+    known_version = known.version if known else None
+    statement = select(Cart).where(Cart.user_id == user_id).with_for_update()
+    cart = db.scalar(statement.execution_options(populate_existing=True))
+    # Every change of the dishes makes a new version.
+    if cart is None or cart.version == known_version:
+        return cart
+    return db.get(Cart, user_id, options=[WITH_DISHES], populate_existing=True)
+
+
+def read_shopper(db: Session, user_id: str) -> User | None:
+    """The user, the address and the cart in one trip, for a session that has read nothing yet."""
+    read_only(db)
+    with_cart = joinedload(User.cart).options(WITH_DISHES)
+    user = db.get(User, user_id, options=[joinedload(User.address), with_cart])
+    # A change after this starts a transaction of its own.
+    db.commit()
+    return user
 
 
 def save_price_limit(db: Session, user: User, max_total: int) -> None:
@@ -71,8 +102,17 @@ def add_limits(cart: Cart, diets: list[str], allergens: list[str]) -> None:
 def save_limits(db: Session, user: User, diets: list[str], allergens: list[str]) -> None:
     """Remember limits named in chat, so every later step enforces them."""
     if diets or allergens:
+        cart = db.get(Cart, user.id)
+        if cart and has_limits(cart, diets, allergens):
+            return
         add_limits(get_cart(db, user, lock=True), diets, allergens)
         db.commit()
+
+
+def has_limits(cart: Cart, diets: list[str], allergens: list[str]) -> bool:
+    """True when the cart keeps to all of these already, so there is nothing to save."""
+    new_diets = {normalise_diet(diet) for diet in diets} - {*cart.extra_diets}
+    return not new_diets and not {*normalise_allergens(allergens)} - {*cart.extra_allergens}
 
 
 def set_limits(
@@ -146,6 +186,7 @@ def describes_the_user(result: SearchResult, filters: SearchFilters) -> bool:
 
 def search_and_save_limits(db: Session, user: User, filters: SearchFilters) -> SearchResult:
     """Search, then keep the limits found in the filters and in the search text."""
+    cart = get_cart(db, user)
     result = search_restaurants(db, user, filters)
     diets = [
         diet
@@ -155,8 +196,8 @@ def search_and_save_limits(db: Session, user: User, filters: SearchFilters) -> S
     if filters.diet:
         diets.append(filters.diet)
     save_limits(db, user, diets, filters.exclude_allergens + result.avoided_foods)
-    if filters.max_price is not None:
-        get_cart(db, user, lock=True).searched_price = filters.max_price
+    if filters.max_price is not None and cart.searched_price != filters.max_price:
+        cart.searched_price = filters.max_price
         db.commit()
     return result
 

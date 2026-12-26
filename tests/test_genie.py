@@ -1,10 +1,18 @@
+import asyncio
 from datetime import timedelta
 
 import pytest
 from sqlalchemy import select, update
 
 from backend.agent.cards import drop_other_sizes
-from backend.agent.llm import ModelReply, ModelRequest, ModelUnavailable, TextRestart, ask_model
+from backend.agent.llm import (
+    ModelReply,
+    ModelRequest,
+    ModelUnavailable,
+    TextRestart,
+    ask_model,
+    ask_openai,
+)
 from backend.agent.loop import MAX_TOOL_CALLS, GenieTurn
 from backend.models import Chat, Confirmation, Order, Restaurant, utc_now
 from tests.genie_helpers import GenieUser
@@ -1105,3 +1113,115 @@ async def test_the_model_is_told_not_to_repeat_the_status_of_an_order(genie):
     await order_dosa(user)
     turn = await user.send("do you like samosas?", "Samosas are lovely.")
     assert "Do not speak about its status" in turn.model.everything_shown()
+
+
+def search_for(then: str, **filters) -> tuple[str, dict]:
+    return ("search_restaurants", {"query": "dosa", "then": then, **filters})
+
+
+async def test_in_a_call_one_model_answer_is_enough_to_show_an_order(genie):
+    user = genie()
+    turn = await user.send("a dosa", [search_for("order", portions=2)], is_call=True)
+    assert card_types(turn) == ["preview"]
+    assert turn.cards[0]["cart"]["items"][0]["quantity"] == 2
+    assert await count_orders(user) == 0
+
+
+async def test_in_a_call_one_model_answer_is_enough_to_offer_dishes(genie):
+    user = genie()
+    turn = await user.send("dosa options", [search_for("offer")], is_call=True)
+    assert card_types(turn) == ["offer"]
+    assert (await user.call("view_cart"))["items"] == []
+
+
+@pytest.mark.parametrize(
+    ("message", "search"),
+    [
+        # A restaurant, or a dish that is not there, must not become its best rated dish.
+        ("something from Dosa Cafe", {"query": "Dosa Cafe"}),
+        ("a mutton dosa", {"query": "mutton dosa"}),
+        # Nothing here says what to order.
+        ("make it two", {"query": None, "diet": "veg", "portions": 2}),
+    ],
+)
+async def test_an_unsure_match_is_left_to_the_model(genie, message, search):
+    user = genie()
+    calls = [("search_restaurants", {**search, "then": "order"})]
+    await user.send(message, calls, "What would you like?", is_call=True)
+    assert (await user.call("view_cart"))["items"] == []
+
+
+async def test_choices_are_only_shown_to_someone_who_wants_them(genie):
+    user = genie()
+    turn = await user.send("a dosa", [search_for("offer")], [ADD_DOSA], [PREVIEW], is_call=True)
+    assert card_types(turn) == ["preview"]
+
+
+async def test_other_options_never_repeat_the_dish_in_the_cart(genie):
+    user = genie()
+    await user.send("a dosa", [ADD_DOSA], [PREVIEW])
+    turn = await user.send("dosa options", [search_for("offer")], is_call=True)
+    assert "D0001" not in [dish["dish_id"] for dish in turn.cards[0]["dishes"]]
+
+
+async def test_an_order_limit_sent_to_the_search_still_works(genie):
+    user = genie()
+    turn = await user.send("dosa options", [search_for("offer", max_total=400)], is_call=True)
+    assert all(dish["price"] <= 400 for dish in turn.cards[0]["dishes"])
+
+
+async def test_an_allergy_named_with_the_search_stays_in_the_cart(genie):
+    user = genie()
+    wish = [search_for("order", exclude_allergens=["dairy"])]
+    await user.send("a dosa, no dairy", wish, is_call=True)
+    assert "dairy" in (await user.call("view_cart"))["applied_allergens"]
+
+
+async def test_an_allergy_is_saved_before_the_search_of_the_same_answer(genie):
+    user = genie()
+    calls = [search_for("order"), ("save_limits", {"exclude_allergens": ["dairy"]})]
+    turn = await user.send("a dosa, no dairy", calls, is_call=True)
+    assert turn.steps[0]["tool"] == "save_limits"
+    assert "dairy" in (await user.call("view_cart"))["applied_allergens"]
+
+
+async def test_a_full_cart_is_never_changed_by_a_search(genie):
+    user = genie()
+    await user.send("a dosa", [ADD_DOSA], [PREVIEW])
+    await user.send("a dosa", [search_for("order")], "You have one already.", is_call=True)
+    items = (await user.call("view_cart"))["items"]
+    assert [(item["dish_id"], item["quantity"]) for item in items] == [("D0001", 1)]
+
+
+async def test_only_a_call_can_order_straight_from_a_search(genie):
+    user = genie()
+    turn = await user.send("a dosa", [search_for("order")], "Here you go.")
+    offered = next(tool for tool in turn.model.requests[0].tools if "search" in tool["name"])
+    assert "then" not in offered["parameters"]["properties"]
+    assert (await user.call("view_cart"))["items"] == []
+
+
+async def test_a_late_model_reply_gets_a_second_try(monkeypatch):
+    tries = []
+
+    async def read_reply(request):
+        tries.append(request)
+        if len(tries) == 1:
+            await asyncio.sleep(30)
+        return ModelReply("Second", [], "openai", cost_microdollars=5)
+
+    monkeypatch.setattr("backend.agent.llm.LATE_SECONDS", 0.05)
+    monkeypatch.setattr("backend.agent.llm.read_reply", read_reply)
+    parts = [part async for part in ask_openai(ModelRequest("", []))]
+    assert parts[0] == "Second"
+    # Both tries are paid for.
+    assert parts[1].cost_microdollars == 10
+
+
+async def test_a_failed_reply_is_not_tried_again_beside_the_backup(monkeypatch):
+    async def fail(request):
+        raise RuntimeError
+
+    monkeypatch.setattr("backend.agent.llm.read_reply", fail)
+    with pytest.raises(RuntimeError):
+        [part async for part in ask_openai(ModelRequest("", []))]

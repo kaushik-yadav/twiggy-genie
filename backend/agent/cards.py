@@ -78,6 +78,18 @@ def rank_dishes(dishes: list[dict]) -> list[dict]:
     )
 
 
+def sort_dishes(dishes: list[dict], sort_by: str | None) -> list[dict]:
+    """As the user wishes, or best first."""
+    measures = {
+        "rating": lambda dish: -dish["rating"],
+        "eta": lambda dish: dish["eta_minutes"],
+        "price": lambda dish: dish["price"],
+    }
+    if sort_by not in measures:
+        return rank_dishes(dishes)
+    return sorted(dishes, key=measures[sort_by])
+
+
 def pick_different(dishes: list[dict], count: int) -> list[dict]:
     """One of each kind of dish first. The same dish again only fills up what is left."""
     first_of_kind = {}

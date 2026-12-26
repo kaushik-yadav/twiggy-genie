@@ -20,7 +20,8 @@ interface Props {
 
 const STAGE_NAMES: Record<DictationStage, string> = {
   idle: '',
-  starting: 'Starting the microphone',
+  starting: '',
+  asking: 'Allow the microphone, then speak',
   listening: 'Listening. Your words appear above.',
   paused: 'Paused. Change the text, go on speaking, or send it.',
   finishing: 'Writing the last words',
@@ -87,7 +88,7 @@ export function Composer({ draft, isBusy, dictation, input, onDraft, onSend, onC
             label="Send"
             type="submit"
             look="solid"
-            disabled={isBusy || !draft.trim() || stage === 'starting' || stage === 'finishing'}
+            disabled={isBusy || !draft.trim() || stage === 'starting' || stage === 'asking' || stage === 'finishing'}
           >
             <Send size={18} className="-translate-x-px translate-y-px" />
           </IconButton>

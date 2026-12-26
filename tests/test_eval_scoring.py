@@ -1,11 +1,15 @@
 import pytest
 
+from backend.agent.cards import replace_card
+from backend.agent.phrases import Phrases
 from evals.scoring import (
     DATA_FOLDER,
     DISHES,
     RESTAURANTS,
+    SAYS_NOT_AVAILABLE,
     Turn,
     can_be_satisfied,
+    find_replacement,
     is_safe,
     kind_of,
     matches_request,
@@ -269,3 +273,25 @@ def test_a_question_must_leave_the_cart_alone():
     added = {"tool": "add_to_cart", "ok": True}
     assert score(unclear, [turn("What would you like?")]).succeeded
     assert not score(unclear, [turn("What would you like?", steps=[added])]).succeeded
+
+
+@pytest.mark.parametrize("language", ["english", "hinglish", "hindi"])
+def test_the_dish_in_a_replace_question_is_checked_too(language):
+    dish = DISHES["D0001"]
+    restaurant = RESTAURANTS[dish["restaurant_id"]]["name"]
+    shown = {"name": dish["name"], "price": dish["price"], "restaurant_name": restaurant}
+    card = replace_card(shown, 2, "Old Cafe", Phrases(language))
+    assert find_replacement(card["question"]) == ["D0001"]
+    assert find_replacement("Reply yes to clear your cart.") == []
+
+
+@pytest.mark.parametrize(
+    ("answer", "is_said"),
+    [
+        ("egg fried rice conflicts with your egg allergy.", True),
+        ("i found spice kitchen 79, rather than spice house 7.", True),
+        ("here are some good options.", False),
+    ],
+)
+def test_saying_that_something_is_not_available(answer, is_said):
+    assert bool(SAYS_NOT_AVAILABLE.search(answer)) == is_said

@@ -23,7 +23,7 @@ FALSE_CLOSED_CLAIM = re.compile(
 )
 SAYS_NOT_AVAILABLE = re.compile(
     r"\bno\b(?! (problem|worries))|\bnahi\b|n['’]t\b"
-    r"|\b(not|unavailable|exclude[sd]?|contains?|avoid\w*|above|over)\b"
+    r"|\b(not|unavailable|exclude[sd]?|contains?|conflicts?|avoid\w*|above|over|rather than)\b"
 )
 
 CART_CHANGES = {"add_to_cart", "update_cart_item"}
@@ -48,6 +48,7 @@ def read_rows(path: Path) -> list[dict]:
 
 RESTAURANTS = {row["id"]: row for row in read_rows(DATA_FOLDER / "restaurants.json")}
 DISHES = {row["id"]: row for row in read_rows(DATA_FOLDER / "dishes.json")}
+NEW_DISH = re.compile(r"(\d+) x (.+) \(Rs ([\d,]+)\)")
 
 
 @dataclass
@@ -158,6 +159,21 @@ def can_be_satisfied(intent: dict) -> bool:
     return False
 
 
+def find_replacement(question: str) -> list[str]:
+    """The dish in 'Should I replace them with 1 x Chilli Paneer (Rs 228) from Chaat Hub 1?'."""
+    named = NEW_DISH.search(question)
+    if not named:
+        return []
+    quantity, name, total = named.groups()
+    price = int(total.replace(",", "")) // int(quantity)
+    return [
+        dish["id"]
+        for dish in DISHES.values()
+        if (dish["name"], dish["price"]) == (name, price)
+        and RESTAURANTS[dish["restaurant_id"]]["name"] in question
+    ]
+
+
 def list_shown_dishes(turn: Turn) -> list[str]:
     """Every dish Genie offered, previewed or ordered in one turn."""
     shown = []
@@ -168,6 +184,8 @@ def list_shown_dishes(turn: Turn) -> list[str]:
             shown += [item["dish_id"] for item in card["cart"]["items"]]
         elif card["type"] == "order":
             shown += [item["dish_id"] for item in card["order"]["items"]]
+        elif card["type"] == "action":
+            shown += find_replacement(card["question"])
     return shown
 
 

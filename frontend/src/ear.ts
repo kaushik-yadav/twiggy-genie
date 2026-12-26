@@ -1,33 +1,61 @@
-import { openLiveVoice, type LiveVoiceUse } from './api'
+import type { LiveVoiceUse } from './api'
+import { openLine, type Heard, type Line } from './line'
+import recorderUrl from './recorder.js?url'
+import { Transcript } from './transcript'
 
-const LONGEST_WAIT_FOR_WORDS_MS = 2500
-// Words arrive a little after they are spoken. A call has already waited for a pause.
-const NO_MORE_WORDS_MS = { dictation: 900, call: 350 }
-const LONGEST_WAIT_TO_CONNECT_MS = 12_000
-// People interrupt before we notice it, so a call sends sound this much later than it is heard.
-const CALL_DELAY_SECONDS = 0.35
+const CHUNK_MS = 50
+// After this much quiet the last words are asked for. They come about a quarter second later.
+const QUIET_BEFORE_ASKING_MS = 200
+// People interrupt before we notice it, so this much earlier sound is kept.
+const KEPT_CHUNKS = 12
 const LOWEST_NOISE_LEVEL = 0.002
 const HIGHEST_NOISE_LEVEL = 0.015
+const LOWEST_SPEECH_LEVEL = 0.01
+// Higher sounds would turn into noise at 16,000 samples a second.
+const HIGHEST_PITCH_HZ = 7500
 
-/** The microphone and its live connection. Words arrive while they are spoken. */
+/** What was heard since the sentence started. */
+export interface Sentence {
+  text: string
+  quietMs: number
+  /** Every sound was written down, so the text no longer changes. */
+  isSettled: boolean
+}
+
+/** The microphone and its live line. It records at once, also while the line still connects. */
 export interface Ear {
-  /** Seconds until the server ends this connection. */
-  secondsAllowed: number
   measure: () => { level: number; noise: number }
-  /** A closed gate sends silence, so nothing is heard or written down. */
-  setGate: (isOpen: boolean) => void
-  /** Close the gate and wait for the last words. The next sentence starts empty. */
-  finishSentence: (isComplete?: boolean) => Promise<string>
-  /** Close the gate and forget what was said since the last sentence. */
-  dropSentence: () => void
+  /** A muted microphone records silence. */
+  setMuted: (isMuted: boolean) => void
+  /** Start an empty sentence, with the last moment before it when the user has already begun. */
+  startSentence: (keepsLastMoment?: boolean) => void
+  /** Stop recording for a while, and keep the words. */
+  pauseSentence: () => void
+  hear: () => Sentence
+  /** Stop recording and wait for the last words. */
+  finishSentence: () => Promise<string>
   close: () => void
+}
+
+interface EarEvents {
+  onWords: (text: string) => void
+  /** The line is open, and it ends after this many seconds. */
+  onConnected: (seconds: number) => void
+  onLost: (error?: unknown) => void
 }
 
 function sleep(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds))
 }
 
-export const canListen = 'RTCPeerConnection' in window && Boolean(navigator.mediaDevices)
+export const canListen = 'AudioWorkletNode' in window && Boolean(navigator.mediaDevices)
+
+/** True when the browser will ask the user first. Some browsers do not tell. */
+export async function mustAskForMicrophone(): Promise<boolean> {
+  const name = 'microphone' as PermissionName
+  const permission = await navigator.permissions?.query({ name }).catch(() => null)
+  return permission?.state === 'prompt'
+}
 
 export function describeMicrophoneProblem(error: unknown): string {
   const name = error instanceof DOMException ? error.name : ''
@@ -36,144 +64,128 @@ export function describeMicrophoneProblem(error: unknown): string {
   return 'The microphone did not start. Try again, or type your message.'
 }
 
-/** Chrome needs seconds to start its first connection, so do that while nobody waits. */
-export async function warmUpEar(): Promise<void> {
-  if (!canListen) return
-  const connection = new RTCPeerConnection()
-  connection.addTransceiver('audio')
-  await connection.createOffer().catch(() => undefined)
-  connection.close()
+function measureLevel(sound: ArrayBuffer): number {
+  const samples = new Int16Array(sound)
+  let total = 0
+  for (const sample of samples) total += (sample / 32768) ** 2
+  return Math.sqrt(total / samples.length)
 }
 
-/** Follows the noise of the room: down at once in every gap between words, up slowly. */
-function createMeter(source: AudioNode): Ear['measure'] {
-  const analyser = source.context.createAnalyser()
-  source.connect(analyser)
-  const samples = new Float32Array(analyser.fftSize)
-  let noise = HIGHEST_NOISE_LEVEL
-  return () => {
-    analyser.getFloatTimeDomainData(samples)
-    const total = samples.reduce((sum, sample) => sum + sample * sample, 0)
-    const level = Math.sqrt(total / samples.length)
-    noise = Math.max(LOWEST_NOISE_LEVEL, Math.min(level, noise * 1.01, HIGHEST_NOISE_LEVEL))
-    return { level, noise }
-  }
+/** Hand over the sound of the microphone in small chunks. */
+async function record(microphone: MediaStream, context: AudioContext, onChunk: (sound: ArrayBuffer) => void) {
+  await context.audioWorklet.addModule(recorderUrl)
+  const recorder = new AudioWorkletNode(context, 'recorder', { channelCount: 1, channelCountMode: 'explicit' })
+  recorder.port.onmessage = ({ data }) => onChunk(data)
+  const filter = context.createBiquadFilter()
+  filter.frequency.value = HIGHEST_PITCH_HZ
+  context.createMediaStreamSource(microphone).connect(filter).connect(recorder)
+  // Some browsers only run what leads to the speakers. The recorder itself makes no sound.
+  recorder.connect(context.destination)
 }
 
-/** Connect the microphone. The server opens the connection, so the page never holds a key. */
-export async function openEar(
-  use: LiveVoiceUse,
-  signal: AbortSignal,
-  onWords: (text: string) => void,
-  onLost: () => void,
-): Promise<Ear> {
-  const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
-  const microphone = await navigator.mediaDevices.getUserMedia({ audio })
+/** Resolves as soon as the microphone is on. The line follows, and no sound is lost until then. */
+export async function openEar(use: LiveVoiceUse, signal: AbortSignal, events: EarEvents): Promise<Ear> {
+  const control = new AbortController()
   const context = new AudioContext()
-  const connection = new RTCPeerConnection()
-  const request = new AbortController()
-  let isClosed = false
+  const transcript = new Transcript()
+  let microphone: MediaStream | null = null
+  let line: Line | null = null
+  // Sound from before the line was open.
+  let waiting: ArrayBuffer[] = []
+  let recent: ArrayBuffer[] = []
+  let isRecording = false
+  let hasUnaskedWords = false
+  let quietMs = 0
+  let level = 0
+  let noise = HIGHEST_NOISE_LEVEL
 
   function close(): void {
-    if (isClosed) return
-    isClosed = true
-    // The server sees the closed request and ends the connection on its side too.
-    request.abort()
-    connection.close()
-    microphone.getTracks().forEach((track) => track.stop())
+    if (control.signal.aborted) return
+    control.abort()
+    microphone?.getTracks().forEach((track) => track.stop())
     void context.close()
   }
+
+  function askForWords(): void {
+    hasUnaskedWords = false
+    transcript.noteAsked()
+    line?.endPart()
+  }
+
+  function sendSound(sound: ArrayBuffer): void {
+    if (line) line.send(sound)
+    else waiting.push(sound)
+    const isLoud = measureLevel(sound) > Math.max(LOWEST_SPEECH_LEVEL, noise * 3)
+    quietMs = isLoud ? 0 : quietMs + CHUNK_MS
+    hasUnaskedWords ||= isLoud
+    if (hasUnaskedWords && quietMs >= QUIET_BEFORE_ASKING_MS) askForWords()
+  }
+
+  function takeSound(sound: ArrayBuffer): void {
+    level = measureLevel(sound)
+    // Follows the noise of the room: down at once in every gap between words, up slowly.
+    noise = Math.max(LOWEST_NOISE_LEVEL, Math.min(level, noise * 1.01, HIGHEST_NOISE_LEVEL))
+    if (isRecording) sendSound(sound)
+    else recent = [...recent, sound].slice(-KEPT_CHUNKS)
+  }
+
+  function takeWords(heard: Heard): void {
+    if (transcript.take(heard)) events.onWords(transcript.read())
+  }
+
+  function loseLine(error?: unknown): void {
+    if (!control.signal.aborted) events.onLost(error)
+  }
+
+  async function connect(): Promise<void> {
+    const open = await openLine(use, control.signal, takeWords, loseLine)
+    line = open
+    waiting.forEach(open.send)
+    waiting = []
+    if (!hasUnaskedWords) askForWords()
+    events.onConnected(open.secondsAllowed)
+  }
+
+  const isSettled = () => line !== null && !hasUnaskedWords && transcript.isSettled()
+
   signal.addEventListener('abort', close)
-
   try {
+    const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+    microphone = await navigator.mediaDevices.getUserMedia({ audio })
+    if (signal.aborted) microphone.getTracks().forEach((track) => track.stop())
     signal.throwIfAborted()
-    const source = context.createMediaStreamSource(microphone)
-    const delay = context.createDelay(1)
-    delay.delayTime.value = use === 'call' ? CALL_DELAY_SECONDS : 0
-    const gate = context.createGain()
-    const output = context.createMediaStreamDestination()
-    source.connect(delay).connect(gate).connect(output)
-    const measure = createMeter(source)
-    let sentence = ''
-    let isTakingWords = false
-    let lastWordsAt = 0
-
-    function takeWords(words: string): void {
-      // Late words of an earlier sentence must not slip into the next one.
-      if (!isTakingWords) return
-      sentence += words
-      lastWordsAt = performance.now()
-      onWords(sentence.trim())
-    }
-
-    function startNext(): void {
-      sentence = ''
-      isTakingWords = false
-    }
-
-    connection.addTrack(output.stream.getAudioTracks()[0], output.stream)
-    await connection.setLocalDescription(await connection.createOffer())
-    const sdp = connection.localDescription!.sdp
-    let secondsAllowed = 0
-    await new Promise<void>((resolve, reject) => {
-      signal.addEventListener('abort', () => reject(signal.reason))
-      setTimeout(() => reject(new Error('No connection')), LONGEST_WAIT_TO_CONNECT_MS)
-      openLiveVoice(sdp, use, request.signal, (event) => {
-        if ('words' in event) takeWords(event.words)
-        else if ('ready' in event) resolve()
-        else {
-          secondsAllowed = event.seconds
-          connection.setRemoteDescription({ type: 'answer', sdp: event.answer }).catch(reject)
-        }
-      })
-        .then(() => {
-          reject(new Error('No connection'))
-          if (!isClosed) onLost()
-        })
-        .catch((error) => {
-          reject(error)
-          if (!isClosed && secondsAllowed) onLost()
-        })
-    })
-
-    const setGate = (isOpen: boolean) => {
-      isTakingWords ||= isOpen
-      gate.gain.setTargetAtTime(isOpen ? 1 : 0, context.currentTime, 0.01)
-    }
-    return {
-      secondsAllowed,
-      measure,
-      close,
-      setGate,
-      finishSentence: async (isComplete = false) => {
-        if (isComplete) {
-          // It ends with a full stop and silence, so there are no words to wait for.
-          const text = sentence.trim()
-          setGate(false)
-          startNext()
-          return text
-        }
-        // Sound still in the delay belongs to this sentence.
-        await sleep(delay.delayTime.value * 1000)
-        setGate(false)
-        const closedAt = performance.now()
-        const isWaiting = () => {
-          const now = performance.now()
-          if (now - closedAt > LONGEST_WAIT_FOR_WORDS_MS) return false
-          return now - Math.max(closedAt, lastWordsAt) < NO_MORE_WORDS_MS[use]
-        }
-        while (isWaiting()) await sleep(50)
-        const text = sentence.trim()
-        startNext()
-        return text
-      },
-      dropSentence: () => {
-        setGate(false)
-        startNext()
-      },
-    }
+    isRecording = true
+    await record(microphone, context, takeSound)
   } catch (error) {
     close()
     throw error
+  }
+  const track = microphone.getAudioTracks()[0]
+  connect().catch(loseLine)
+  return {
+    measure: () => ({ level, noise }),
+    setMuted: (isMuted) => {
+      track.enabled = !isMuted
+    },
+    startSentence: (keepsLastMoment = false) => {
+      transcript.startNext()
+      quietMs = 0
+      hasUnaskedWords = false
+      isRecording = true
+      if (keepsLastMoment) recent.forEach(sendSound)
+      recent = []
+    },
+    pauseSentence: () => {
+      isRecording = false
+      if (hasUnaskedWords) askForWords()
+    },
+    hear: () => ({ text: transcript.read(), quietMs, isSettled: isSettled() }),
+    finishSentence: async () => {
+      isRecording = false
+      if (hasUnaskedWords || quietMs < QUIET_BEFORE_ASKING_MS) askForWords()
+      while (!isSettled() && !control.signal.aborted) await sleep(CHUNK_MS)
+      return transcript.read()
+    },
+    close,
   }
 }

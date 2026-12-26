@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator
@@ -12,6 +13,8 @@ from openai import AsyncOpenAI
 from backend.config import get_settings
 
 TIMEOUT_SECONDS = 30
+# Nine of ten replies are complete before this.
+LATE_SECONDS = 1.1
 MAX_OUTPUT_TOKENS = 2000
 
 logger = logging.getLogger(__name__)
@@ -125,6 +128,35 @@ def openai_items(entry: Entry) -> list:
 
 
 async def ask_openai(request: ModelRequest) -> AsyncIterator[str | ModelReply]:
+    """A few replies hang for seconds, so a late one gets a second try beside it."""
+    first = asyncio.create_task(read_reply(request))
+    tries = {first}
+    try:
+        await asyncio.wait(tries, timeout=LATE_SECONDS)
+        if not first.done():
+            tries.add(asyncio.create_task(read_reply(request)))
+        reply = await first_success(tries)
+        # A try that was stopped is paid for too.
+        reply.cost_microdollars *= len(tries)
+    finally:
+        for task in tries:
+            task.cancel()
+    if reply.text:
+        yield reply.text
+    yield reply
+
+
+async def first_success(tries: set[asyncio.Task]) -> ModelReply:
+    """The first reply that worked. Fails only when every try has failed."""
+    waiting = tries
+    while True:
+        done, waiting = await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
+        for task in done:
+            if not task.exception() or not waiting:
+                return task.result()
+
+
+async def read_reply(request: ModelRequest) -> ModelReply:
     items = [item for entry in request.entries for item in openai_items(entry)]
     tools = [{"type": "function", "strict": False, **tool} for tool in request.tools]
     call = openai_client().responses.create(
@@ -136,20 +168,16 @@ async def ask_openai(request: ModelRequest) -> AsyncIterator[str | ModelReply]:
         max_output_tokens=MAX_OUTPUT_TOKENS,
         # Conversations are not kept at OpenAI.
         store=False,
+        # The whole reply is needed, but it is complete sooner as a stream.
         stream=True,
     )
-    finished = None
     async with await call as stream:
         async for event in stream:
-            if event.type == "response.output_text.delta":
-                yield event.delta
-            elif event.type in ("response.completed", "response.incomplete"):
-                finished = event.response
-            elif event.type in ("response.failed", "error"):
-                raise RuntimeError("OpenAI could not finish the reply")
-    if finished is None:
-        raise RuntimeError("OpenAI closed the stream early")
-    yield read_openai_response(finished)
+            if event.type in ("response.completed", "response.incomplete"):
+                return read_openai_response(event.response)
+            if event.type in ("response.failed", "error"):
+                break
+    raise RuntimeError("OpenAI could not finish the reply")
 
 
 def read_openai_response(response) -> ModelReply:
