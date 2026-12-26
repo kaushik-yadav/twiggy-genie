@@ -6,6 +6,7 @@ from backend.models import User
 from backend.schemas import (
     LoginInput,
     NewToken,
+    PasswordChange,
     ProfileOutput,
     ProfileUpdate,
     RecordId,
@@ -54,6 +55,13 @@ def logout(request: Request, response: Response, db: Database) -> None:
     if token:
         accounts.delete_token(db, token)
     response.delete_cookie(SESSION_COOKIE)
+
+
+@router.put("/auth/password", status_code=204)
+def change_password(body: PasswordChange, request: Request, user: AccountOwner, db: Database):
+    """Log out every other browser too. This one stays logged in."""
+    token = request.cookies[SESSION_COOKIE]
+    accounts.change_password(db, user, body.old_password, body.new_password, token)
 
 
 @router.get("/me")

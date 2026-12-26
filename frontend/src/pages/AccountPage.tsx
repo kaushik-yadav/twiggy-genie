@@ -4,6 +4,7 @@ import { callApi, describeError } from '../api'
 import { Connect } from '../components/Connect'
 import { AvatarPicker, UserFace } from '../components/Face'
 import { MoneyField } from '../components/MoneyField'
+import { PasswordForm } from '../components/PasswordForm'
 import { Preferences } from '../components/Preferences'
 import { Button, Field, INPUT_LOOK, Notice } from '../components/ui'
 import { isDemo } from '../demos'
@@ -107,6 +108,7 @@ export function AccountPage({ profile, cart, isBusy, onProfile, onCart, onAddres
           </Block>
           <Block title="You">
             <ProfileForm key={profile.email} profile={profile} onProfile={onProfile} />
+            {!isDemo(profile) && <PasswordForm email={profile.email} />}
           </Block>
         </div>
         <div className="grid grid-cols-[minmax(0,1fr)] gap-4">

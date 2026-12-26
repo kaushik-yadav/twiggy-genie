@@ -56,11 +56,15 @@ def limit_signups(db: Session, ip: str) -> None:
     enforce_rate_limit(db, f"signup:{ip}", limit=20, window_seconds=3600)
 
 
+def refuse_common_password(password: str) -> None:
+    if password.lower() in COMMON_PASSWORDS:
+        raise TwiggyError("WEAK_PASSWORD", "This password is too common. Please choose another.")
+
+
 def create_user(
     db: Session, email: str, password: str, name: str, profile: dict, address: Address
 ) -> User:
-    if password.lower() in COMMON_PASSWORDS:
-        raise TwiggyError("WEAK_PASSWORD", "This password is too common. Please choose another.")
+    refuse_common_password(password)
     user = User(
         email=email.lower(),
         password_hash=password_hasher.hash(password),
@@ -177,6 +181,31 @@ def log_in(db: Session, ip: str, email: str, password: str) -> User:
     except TwiggyError:
         count_attempt(db, account_key, window_seconds=3600)
         raise
+
+
+def change_password(
+    db: Session, user: User, old_password: str, new_password: str, session_token: str
+) -> None:
+    """Needs the old password, and logs out every other browser. MCP tokens stay."""
+    refuse_demo_account(user)
+    # Counted per account, so an open browser cannot be used to guess the password.
+    enforce_rate_limit(db, f"password:{user.id}", limit=10, window_seconds=3600)
+    lock_profile(db, user, will_change=True)
+    try:
+        password_hasher.verify(user.password_hash or UNKNOWN_USER_HASH, old_password)
+    except VerificationError as error:
+        db.rollback()
+        raise TwiggyError("WRONG_PASSWORD", "The old password is incorrect.", 403) from error
+    refuse_common_password(new_password)
+    user.password_hash = password_hasher.hash(new_password)
+    db.execute(
+        delete(AccessToken).where(
+            AccessToken.user_id == user.id,
+            AccessToken.kind == "session",
+            AccessToken.token_hash != hash_token(session_token),
+        )
+    )
+    db.commit()
 
 
 def hash_token(token: str) -> str:
