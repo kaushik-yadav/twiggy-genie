@@ -139,9 +139,12 @@ class AddressInput(StrictInput):
 Avatar = Literal["momo", "samosa", "mango", "idli", "chilli", "chai", "ladoo", "kulfi"]
 
 
+NewPassword = Annotated[str, Field(min_length=8, max_length=128)]
+
+
 class SignupInput(StrictInput):
     email: EmailStr
-    password: str = Field(min_length=8, max_length=128)
+    password: NewPassword
     name: ShortText
     diet: ProfileDiet
     allergens: Allergens = []
@@ -153,6 +156,11 @@ class SignupInput(StrictInput):
 class LoginInput(StrictInput):
     email: EmailStr
     password: str = Field(max_length=128)
+
+
+class PasswordChange(StrictInput):
+    old_password: str = Field(max_length=128)
+    new_password: NewPassword
 
 
 class ProfileUpdate(StrictInput):

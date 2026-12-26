@@ -183,6 +183,45 @@ def test_password_is_stored_hashed(sign_up, db):
     assert stored.startswith("$argon2id$")
 
 
+def change_password(client, old: str, new: str):
+    body = {"old_password": old, "new_password": new}
+    return client.put("/api/auth/password", json=body)
+
+
+def test_a_new_password_logs_out_every_other_browser(new_client):
+    first, second = new_client(), new_client()
+    body = signup_body()
+    first.post("/api/auth/signup", json=body)
+    login = {"email": body["email"], "password": body["password"]}
+    second.post("/api/auth/login", json=login)
+    token = first.post("/api/tokens", json={"label": "Cursor"}).json()["token"]
+
+    assert change_password(first, body["password"], "a-brand-new-one").status_code == 204
+    assert first.get("/api/me").status_code == 200
+    assert second.get("/api/me").status_code == 401
+    assert second.post("/api/auth/login", json=login).status_code == 401
+    login["password"] = "a-brand-new-one"
+    assert second.post("/api/auth/login", json=login).status_code == 200
+    # An assistant is not a browser. Its token has its own Revoke button.
+    headers = {"Authorization": f"Bearer {token}"}
+    assert new_client().get("/api/cart", headers=headers).status_code == 200
+    assert change_password(new_client(), "a", "a-brand-new-one").status_code == 401
+
+
+def test_a_password_change_needs_the_old_one_and_a_good_new_one(new_client, still_clock):
+    client = new_client()
+    body = signup_body()
+    client.post("/api/auth/signup", json=body)
+    assert change_password(client, body["password"], "short").status_code == 422
+    common = change_password(client, body["password"], "password123")
+    assert common.json()["error"]["code"] == "WEAK_PASSWORD"
+    for _ in range(9):
+        wrong = change_password(client, "not-this-one", "a-brand-new-one")
+        assert (wrong.status_code, wrong.json()["error"]["code"]) == (403, "WRONG_PASSWORD")
+    # Even the right one has to wait now.
+    assert change_password(client, body["password"], "a-brand-new-one").status_code == 429
+
+
 def test_repeated_login_attempts_are_limited(new_client, still_clock):
     email = f"{uuid4()}@example.com"
     client = new_client()
@@ -321,6 +360,14 @@ def test_a_demo_login_starts_with_a_clean_cart(new_client):
     next_visitor.post("/api/auth/login", json=login)
     cart = next_visitor.get("/api/cart").json()
     assert (cart["items"], cart["applied_allergens"]) == ([], ["peanut"])
+
+
+def test_the_public_demo_password_cannot_be_changed(new_client):
+    client = new_client()
+    email = DEMO_USERS[0][0]
+    client.post("/api/auth/login", json={"email": email, "password": DEMO_PASSWORD})
+    refused = change_password(client, DEMO_PASSWORD, "a-brand-new-one")
+    assert refused.json()["error"]["code"] == "DEMO_ACCOUNT"
 
 
 def test_demo_accounts_cannot_be_changed(new_client):
