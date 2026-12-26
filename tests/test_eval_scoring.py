@@ -252,14 +252,25 @@ def test_a_preview_above_a_limit_named_in_chat_is_a_violation():
     assert score_conversation(conversation, [two], cart, None).violations
 
 
+def test_another_restaurant_than_the_one_named_fails():
+    conversation = talk({"order": None}, "a dosa from Chaat Hub 1")
+    card = preview("D0001")
+    for name, is_right in (("Chaat Hub 1", True), ("Sweet Corner 85", False)):
+        card["cart"]["restaurant_name"] = name
+        turns = [turn(cards=[card], user="a dosa from Chaat Hub 1")]
+        failures = score_conversation(conversation, turns, cart_with(), None).failures
+        assert (failures == []) == is_right
+
+
 def test_a_swap_needs_another_dish():
     conversation = talk({"order": None, "swapped": True}, "dish", "swap it")
     dish = find_dish(8)
     items = [{"dish_id": dish, "quantity": 1, "name": DISHES[dish]["name"]}]
     card = {**preview(dish), "cart": {"items": items, "total": true_total(items)}}
     turns = [turn(cards=[card]), turn(cards=[card])]
-    result = score_conversation(conversation, turns, cart_with(), None)
-    assert "did not swap the dish" in result.failures
+    for seen in (turns, [turns[0], turn()]):
+        result = score_conversation(conversation, seen, cart_with(), None)
+        assert "did not swap the dish" in result.failures
 
 
 @pytest.mark.parametrize("text", ["No problem, enjoy your meal!", "That is not available."])

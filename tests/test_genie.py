@@ -291,7 +291,7 @@ async def test_an_offer_says_what_was_checked_and_kept_out(genie):
     found = await user.call("search_restaurants")
     dish_id = found["restaurants"][0]["top_dishes"][0]["dish_id"]
     offer = ("offer_dishes", {"message": "Try this", "dish_ids": [dish_id]})
-    turn = await user.send("something nice", [("search_restaurants", {}), offer])
+    turn = await user.send("show me something nice", [("search_restaurants", {}), offer])
     safety = turn.cards[0]["safety"]
     # No dish has a kiwi label, so nothing may be claimed about it.
     assert (safety["diets"], safety["allergens"]) == (["veg"], ["peanut"])
@@ -1154,6 +1154,38 @@ async def test_an_unsure_match_is_left_to_the_model(genie, message, search):
     assert (await user.call("view_cart"))["items"] == []
 
 
+MYSORE_DOSA = ("search_restaurants", {"query": "mysore masala dosa", "then": "order"})
+
+
+async def test_a_named_restaurant_is_never_swapped_for_another(genie):
+    user = genie()
+    other = ("add_to_cart", {"dish_id": "D2114"})
+    message = "one mysore masala dosa from Chaat Hub 1"
+    turn = await user.send(message, [MYSORE_DOSA], [other], "It is not there.")
+    assert (await user.call("view_cart"))["items"] == []
+    assert "They want it from chaat hub 1" in turn.model.everything_shown()
+
+
+async def test_a_call_orders_from_the_restaurant_they_name(genie):
+    for name in ("Chaat Hub 1", "Sweet Corner 85"):
+        message = f"one mysore masala dosa from {name}"
+        turn = await genie().send(message, [MYSORE_DOSA], is_call=True)
+        assert turn.cards[0]["cart"]["restaurant_name"] == name
+
+
+async def test_egg_fried_rice_does_not_become_another_fried_rice(genie):
+    user = genie(allergens=["egg"])
+    search = ("search_restaurants", {"query": "fried rice", "then": "order"})
+    await user.send("egg fried rice please", [search], "Not without egg.", is_call=True)
+    assert (await user.call("view_cart"))["items"] == []
+
+
+async def test_something_nice_gets_a_question(genie):
+    ask = ("ask_user", {"question": "What are you in the mood for?", "choices": ["Dosa", "Thali"]})
+    turn = await genie().send("something nice", [("search_restaurants", {})], [ask])
+    assert card_types(turn) == ["question"]
+
+
 async def test_choices_are_only_shown_to_someone_who_wants_them(genie):
     user = genie()
     turn = await user.send("a dosa", [search_for("offer")], [ADD_DOSA], [PREVIEW], is_call=True)
@@ -1258,6 +1290,19 @@ async def test_a_search_for_less_spicy_gets_the_limit_from_code(genie):
     turn = await user.send("something less spicy instead of this", [search], "Which one?")
     assert turn.found.dishes
     assert all(dish["spice_level"] <= 3 for dish in turn.found.dishes.values())
+
+
+async def test_a_swap_looks_at_the_same_restaurant_first(genie):
+    user = genie()
+    await user.send("paneer", [("add_to_cart", {"dish_id": "D1819"})], [PREVIEW])
+    search = ("search_restaurants", {"query": "idli"})
+    found = await user.call("search_restaurants", query="idli", max_spice=0)
+    dish_id = found["restaurants"][0]["top_dishes"][0]["dish_id"]
+    offer = ("offer_dishes", {"message": "Nothing milder there.", "dish_ids": [dish_id]})
+    message = "swap the paneer for something less spicy"
+    turn = await user.send(message, [search], [offer], [TADKA_MENU], [offer])
+    assert "you have not read its menu" in turn.model.everything_shown()
+    assert card_types(turn) == ["offer"]
 
 
 async def test_nothing_is_milder_than_no_spice(genie):

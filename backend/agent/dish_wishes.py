@@ -22,6 +22,7 @@ SAYS_MILDER = re.compile(
 )
 SAYS_THERE_IS_NONE = re.compile(r"\b(?:no|not|nahi|nahin)\b|n['’]t\b|नहीं")
 
+WANTS_OTHER_DISH = re.compile(r"\b(?:something|another|other|different|kuch|koi)\b|कुछ|कोई|दूसर")
 SAYS_SAME_RESTAURANT = re.compile(
     r"\b(?:same|this|that|your|isi|usi) restaurant\b|\brestaurant in your cart\b"
     r"|(?:इसी|उसी) रेस्टोरेंट"
@@ -72,6 +73,12 @@ def find_spice_limit(message: str, in_cart: list[dict], offered: list[dict]) -> 
     limit = max(dish["spice_level"] for dish in compared) - 1
     # 'Show me something less spicy' can still be answered with the mildest dishes.
     return limit if named or SWAPS.search(text) else max(limit, 0)
+
+
+def is_same_dish(message: str, dish: dict, items: list[dict]) -> bool:
+    """'Swap it for something milder' does not want the same dish in another size."""
+    names = {kind_of(item) for item in items}
+    return bool(WANTS_OTHER_DISH.search(message.lower())) and kind_of(dish) in names
 
 
 def drop_false_mild(text: str, dishes: list[dict], spice_limit: int | None) -> str:

@@ -1,3 +1,4 @@
+import re
 import secrets
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -8,7 +9,7 @@ from backend.agent.dish_wishes import drop_false_mild
 from backend.agent.found_dishes import FoundDishes
 from backend.agent.guard import find_problem
 from backend.agent.llm import Entry, Message, ModelReply, ModelRequest, ask_model
-from backend.agent.menu_words import is_on_menu
+from backend.agent.menu_words import find_restaurants, is_on_menu
 from backend.agent.phrases import Phrases, Script
 from backend.agent.scope import Scope, find_food_part
 from backend.agent.tools import PLACE_ORDER, ToolResult, TwiggyTools
@@ -47,6 +48,13 @@ def is_amount(value: object) -> bool:
 def read_count(value: object) -> int:
     """A quantity from the model. The server checks it properly later."""
     return value if isinstance(value, int) and value > 0 else 1
+
+
+# 'Not from Chaat Hub 1' names a restaurant they do not want.
+WANTS_ELSEWHERE = re.compile(
+    r"\b(?:not|except|other than|another|instead of|different|else|nahi|nahin|alawa|siva)\b"
+    r"|n['’]t\b|नहीं|अलावा"
+)
 
 
 class Turn:
@@ -240,6 +248,16 @@ class Turn:
         message = f"That costs Rs {total}, above the user's limit of Rs {self.price_limit}. The "
         message += "cart did not change. Tell them, and offer something that fits. If they raised "
         return message + "or dropped the limit, call save_limits first."
+
+    def find_named_restaurants(self) -> list[str]:
+        """From the whole message, because the food part may have lost the name."""
+        text = self.chat.messages[-1]["text"] if self.chat.messages else ""
+        return [] if WANTS_ELSEWHERE.search(text.lower()) else find_restaurants(text)
+
+    def is_from_elsewhere(self, dish: dict | None) -> bool:
+        """True when they named a restaurant and this dish is from another one."""
+        named = self.find_named_restaurants()
+        return bool(named) and (dish is None or dish["restaurant_name"].lower() not in named)
 
     def is_too_spicy(self, dish: dict | None) -> bool:
         """Only after 'less spicy'. A dish with an unknown level does not count as milder."""

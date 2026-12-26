@@ -8,8 +8,10 @@ from backend.agent.dish_wishes import (
     find_dish_elsewhere,
     find_dishes_to_remove,
     find_spice_limit,
+    is_same_dish,
 )
-from backend.agent.replies import asks_open_question, only_clears, points_at_choices
+from backend.agent.menu_words import find_missing_words, find_restaurants
+from backend.agent.replies import asks_open_question, is_vague, only_clears, points_at_choices
 from backend.models import utc_now
 from backend.services.allergens import normalise_allergens
 from backend.services.simulator import describe_arrival
@@ -175,3 +177,45 @@ def test_every_warning_has_a_translation(warning):
 
 def test_an_unknown_warning_is_never_lost():
     assert translate_warning("The kitchen is on fire.", "hinglish") == "The kitchen is on fire."
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("one dosa from Chaat Hub 1", ["chaat hub 1"]),
+        ("chaat hub 1 se ek dosa", ["chaat hub 1"]),
+        ("order from Spice House 7", []),
+        ("a dosa from Chaat Hub 12", []),
+    ],
+)
+def test_only_a_full_restaurant_name_counts(message, expected):
+    assert find_restaurants(message) == expected
+
+
+def test_finds_what_a_dish_is_missing():
+    assert find_missing_words("egg fried rice please", "Schezwan Fried Rice") == {"egg"}
+    assert find_missing_words("a masala dosa from Chaat Hub 1", "Masala Dosa (Large)") == set()
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("something nice", True),
+        ("kuch accha khana chahiye", True),
+        ("kuch accha khilao", True),
+        ("I'm hungry, order me some food", True),
+        ("something spicy", False),
+        ("something nice under 300", False),
+        ("surprise me", False),
+        ("yes please", False),
+    ],
+)
+def test_knows_a_wish_without_anything_to_search_on(message, expected):
+    assert is_vague(message) == expected
+
+
+def test_a_swap_does_not_want_the_same_dish():
+    large, regular = {"name": "Chilli Paneer (Large)"}, {"name": "Chilli Paneer (Regular)"}
+    assert is_same_dish("swap the paneer for something less spicy", regular, [large])
+    assert not is_same_dish("make it less spicy", regular, [large])
+    assert not is_same_dish("something less spicy", {"name": "Dal Makhani"}, [large])

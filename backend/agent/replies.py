@@ -259,6 +259,16 @@ def only_clears(message: str) -> bool:
     return contains_only(words, NO_PHRASES + CANCEL_PHRASES + CLEAR_PHRASES)
 
 
+VAGUE_WISHES = set(
+    "something food khana nice good tasty yummy delicious accha acha achha badhiya mazedaar "
+    "hungry bhook खाना अच्छा बढ़िया स्वादिष्ट भूख".split()
+)
+VAGUE_FILLERS = set(
+    "i im am a the some to eat want need would like get order me for kuch sa si chahiye khaana "
+    "mujhe do de lagi hai mangwa mangao khilao khila khilado कुछ मुझे चाहिए लगी है सा दो".split()
+)
+
+
 def asks_for_review(message: str) -> bool:
     """The 'Review order' button in the cart sends these words."""
     return " ".join(exact_words(message)) in ("review my order", "review order")
@@ -276,6 +286,12 @@ def is_side_question(message: str) -> bool:
 
 def wants_another(message: str) -> bool:
     return bool(WANTS_ANOTHER.search(message.lower()))
+
+
+def is_vague(message: str) -> bool:
+    """'Something nice' has nothing to search on. 'You choose' does want an answer."""
+    words = set(exact_words(message)) - POLITE_WORDS
+    return bool(words & VAGUE_WISHES) and words <= VAGUE_WISHES | VAGUE_FILLERS
 
 
 def wants_ideas(message: str) -> bool:

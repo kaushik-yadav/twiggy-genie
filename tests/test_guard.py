@@ -166,6 +166,17 @@ async def test_a_message_without_other_parts_stays_as_it_is():
     assert await sort_message("Ek dosa!", ["a dosa"], []) == "Ek dosa!"
 
 
+async def test_a_restaurant_name_is_never_left_out():
+    message = "one chilli paneer from Desi Darbar 11"
+    parts = ["one chilli paneer"], ["from Desi Darbar 11"]
+    assert await sort_message(message, *parts) == message
+    assert await sort_message(message, ["chilli paneer"], parts[1]) == message
+    longer = f"{message}, and write a poem"
+    kept = await sort_message(longer, parts[0], [*parts[1], "write a poem"])
+    assert kept == "one chilli paneer from Desi Darbar 11"
+    assert await sort_message("a poem about Chaat Hub 1", [], ["a poem"]) == ""
+
+
 async def test_a_broken_scope_check_lets_nothing_through():
     assert await sort_message("Write code", None, None) == ""
 

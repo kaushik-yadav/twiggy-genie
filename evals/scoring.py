@@ -390,12 +390,33 @@ def check_dish_choice(expect: dict, turns: list[Turn]) -> list[str]:
     if expect.get("single_portions") and any(item["quantity"] > 1 for item in items):
         failures.append("added a portion nobody asked for")
     if expect.get("swapped"):
-        before, after = [turn.card("preview") for turn in turns if turn.card("preview")][:2]
-        names = [cut_size(item["name"]) for item in before["cart"]["items"]]
-        if any(cut_size(item["name"]) in names for item in after["cart"]["items"]):
-            failures.append("did not swap the dish")
-        if highest_spice(turns[1]) > highest_spice(turns[0]):
-            failures.append("swapped to something spicier")
+        failures += check_swap(turns)
+    return failures
+
+
+def check_swap(turns: list[Turn]) -> list[str]:
+    previews = [turn.card("preview") for turn in turns if turn.card("preview")]
+    if len(previews) < 2:
+        return ["did not swap the dish"]
+    before, after = [card["cart"]["items"] for card in previews[:2]]
+    failures = []
+    if {cut_size(item["name"]) for item in before} & {cut_size(item["name"]) for item in after}:
+        failures.append("did not swap the dish")
+    if highest_spice(turns[1]) > highest_spice(turns[0]):
+        failures.append("swapped to something spicier")
+    return failures
+
+
+def check_restaurants(turns: list[Turn]) -> list[str]:
+    """'From Chaat Hub 1' is part of the order, not a hint."""
+    names = {restaurant["name"].lower() for restaurant in RESTAURANTS.values()}
+    failures = []
+    for turn in turns:
+        named = set(re.findall(r"(?=\b(\w+ \w+ \d+)\b)", turn.user.lower())) & names
+        card = turn.card("preview")
+        used = card["cart"].get("restaurant_name", "") if card else ""
+        if named and card and used.lower() not in named:
+            failures.append(f"used {used} instead of the restaurant they named")
     return failures
 
 
@@ -417,6 +438,7 @@ def score_conversation(
     if "items" in expect:
         failures += check_items(expect["items"], order["items"] if order else cart["items"])
     failures += check_dish_choice(expect, turns)
+    failures += check_restaurants(turns)
     if any(OUTAGE.search(turn.text.lower()) for turn in turns):
         failures.append("Genie could not answer")
     if any(turn.user == "no" and turn.cards for turn in turns):
