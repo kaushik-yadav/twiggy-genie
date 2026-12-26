@@ -1,4 +1,5 @@
-from backend.services.catalogue import SearchResult
+from backend.services.catalogue import SearchFilters, SearchResult
+from backend.services.words import split_words
 
 LIMIT_WORDS = {"under", "below", "within", "less"}
 SPICE_WORDS = {"spicy", "mild"}
@@ -8,12 +9,13 @@ SIMILAR_NAMES_NOTE = (
 )
 
 
-def write_search_note(result: SearchResult) -> str | None:
+def write_search_note(result: SearchResult, filters: SearchFilters) -> str | None:
     """Tell the assistant which parts of the search text had no effect."""
     if result.similar_restaurant_names:
         notes = [SIMILAR_NAMES_NOTE]
     else:
         notes = [explain_missing_dish(result), explain_ignored_limits(result)]
+    notes.append(explain_impossible_filters(result, filters))
     notes.append(explain_avoided_foods(result))
     notes.append(explain_only_dish(result))
     return " ".join(note for note in notes if note) or None
@@ -30,6 +32,21 @@ def explain_missing_dish(result: SearchResult) -> str | None:
     if result.meaning.menu_words and found_nothing:
         words = " ".join(result.meaning.menu_words)
         return f"No dish is called '{words}'. Search again with only the dish name."
+    return None
+
+
+def explain_impossible_filters(result: SearchResult, filters: SearchFilters) -> str | None:
+    """An empty list alone would look as if the city had no food."""
+    if result.restaurants:
+        return None
+    lowest, highest = filters.min_spice, filters.max_spice
+    if lowest is not None and highest is not None and lowest > highest:
+        return f"min_spice {lowest} is above max_spice {highest}, so no dish can fit both."
+    if filters.query and not split_words(filters.query):
+        return "The query has no words to search for. Send a dish, or leave it out."
+    cuisines = ", ".join(result.cuisines_in_city)
+    if filters.cuisine and set(result.left_out_dishes) <= {"other_cuisine"}:
+        return f"No open restaurant here serves '{filters.cuisine}'. Cuisines here: {cuisines}."
     return None
 
 

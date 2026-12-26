@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 from backend.errors import TwiggyError
 from backend.models import Cart, Dish, User
-from backend.services.allergens import normalise_allergens, untracked_allergens
+from backend.services.allergens import normalise_allergens, read_typo, untracked_allergens
 from backend.services.words import split_words
 
 PROFILE_DIETS = ("veg", "jain", "eggetarian", "nonveg")
@@ -27,6 +27,12 @@ DIET_ALIASES = {
 }
 
 
+# Dishes made with a meat that their name does not say.
+MEAT_IN_DISH = {
+    "mutton": ("rogan josh",),
+    "lamb": ("rogan josh", "mutton"),
+    "goat": ("rogan josh", "mutton"),
+}
 # The dataset has no labels for these, but Jain food is made without them.
 NOT_IN_JAIN_FOOD = ("onion", "garlic")
 
@@ -76,6 +82,10 @@ def find_label_gaps(limits: FoodLimits) -> list[str]:
     warnings = []
     for allergen in untracked_allergens(limits.allergens):
         name = allergen.replace("_", " ")
+        if meant := read_typo(allergen):
+            foods = " and ".join(food.replace("_", " ") for food in meant)
+            warnings.append(f"'{name}' was read as {foods}. Please check that this is right.")
+            continue
         advice = "Please check with the restaurant."
         if allergen in NOT_IN_JAIN_FOOD:
             advice = "Only Jain-friendly dishes are allowed, because they are made without it."
@@ -110,6 +120,8 @@ def contains_allergen(dish: Dish, allergen: str) -> bool:
     if allergen in NOT_IN_JAIN_FOOD:
         return not dish.jain_friendly
     words_in_name = split_words(dish.name)
+    if any(set(name.split()) <= set(words_in_name) for name in MEAT_IN_DISH.get(allergen, ())):
+        return True
     allergen_words = split_words(allergen.replace("_", " "))
     # An emoji has no words to compare, and must not match every dish.
     return bool(allergen_words) and all(word in words_in_name for word in allergen_words)

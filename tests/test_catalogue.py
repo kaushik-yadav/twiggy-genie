@@ -404,3 +404,17 @@ def test_either_of_two_dishes_is_found(sign_up):
     names = {dish["name"] for entry in result["restaurants"] for dish in entry["top_dishes"]}
     assert any("Dosa" in name for name in names)
     assert all("Dosa" in name or "Idli" in name for name in names)
+
+
+@pytest.mark.parametrize(
+    ("filters", "expected"),
+    [
+        ({"min_spice": 4, "max_spice": 1}, "no dish can fit both"),
+        ({"cuisine": "Klingon"}, "No open restaurant here serves 'Klingon'. Cuisines here:"),
+        ({"query": "%"}, "no words to search for"),
+    ],
+)
+def test_filters_that_cannot_match_are_explained(sign_up, filters, expected):
+    result = search(sign_up(city="Bengaluru"), **filters)
+    assert result["restaurants"] == []
+    assert expected in result["note"]

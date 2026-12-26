@@ -48,7 +48,7 @@ ASK_USER_FIRST = ToolAnnotations(read_only_hint=False, destructive_hint=True, op
 
 def search_restaurants(db: Session, user: User, body: SearchInput) -> SearchOutput:
     filters = catalogue.SearchFilters(**body.model_dump())
-    return show_search(user, carts.search_and_save_limits(db, user, filters))
+    return show_search(user, carts.search_and_save_limits(db, user, filters), filters)
 
 
 def get_menu(db: Session, user: User, body: GetMenuInput) -> MenuOutput:
