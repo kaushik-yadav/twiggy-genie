@@ -1,3 +1,4 @@
+import math
 from datetime import datetime, timedelta
 
 # Seconds after ordering when each stage starts. A full delivery takes five minutes.
@@ -9,7 +10,6 @@ STAGE_STARTS = {
     "DELIVERED": 300,
 }
 
-TRACKING_NOTE = "Tracking uses a sped-up demo clock: every order is delivered in 5 minutes."
 CANCELLABLE_STAGES = ("PLACED", "ACCEPTED")
 
 
@@ -30,6 +30,18 @@ def seconds_to_next_stage(placed_at: datetime, now: datetime) -> float | None:
     seconds = (now - placed_at).total_seconds()
     waits = [start - seconds for start in STAGE_STARTS.values() if start > seconds]
     return min(waits) if waits else None
+
+
+def describe_arrival(placed_at: datetime, cancelled_at: datetime | None, now: datetime) -> str:
+    """The time that is left, because 'in 5 minutes' is wrong for an order on its way."""
+    if cancelled_at is not None:
+        return "This order was cancelled and will not arrive."
+    seconds_left = STAGE_STARTS["DELIVERED"] - (now - placed_at).total_seconds()
+    if seconds_left <= 0:
+        return "This order was delivered."
+    minutes = math.ceil(seconds_left / 60)
+    unit = "minute" if minutes == 1 else "minutes"
+    return f"Arrives in about {minutes} {unit}. Tracking uses a sped-up demo clock."
 
 
 def stage_times(placed_at: datetime) -> dict[str, datetime]:

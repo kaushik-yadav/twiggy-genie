@@ -1,6 +1,6 @@
 import { motion } from 'motion/react'
 import type { ReactNode } from 'react'
-import { rupees, STATUS_NAMES, withRupeeSign } from '../format'
+import { describeArrival, rupees, STATUS_NAMES, withRupeeSign } from '../format'
 import { useWriter } from '../script'
 import type { Card, Cart, CartLine, Order } from '../types'
 import { useOrder } from '../useOrder'
@@ -129,7 +129,7 @@ function PreviewCard({ card, cart, isOpen, canReply, onReply }: Props & { card: 
 function OrderCard({ order: first }: { order: Order }) {
   const order = useOrder(first)
   const isCancelled = order.status === 'CANCELLED'
-  const isDelivered = order.status === 'DELIVERED'
+  const arrival = describeArrival(order)
   const reached = order.timeline.filter((stage) => stage.reached).length
   const distance = order.distance_km ? `, ${order.distance_km} km away` : ''
   return (
@@ -142,7 +142,7 @@ function OrderCard({ order: first }: { order: Order }) {
           <Route
             progress={(reached - 1) / (order.timeline.length - 1)}
             from={`${order.restaurant_name}${distance}`}
-            to={isDelivered ? 'Your door' : `Your door, about ${order.eta_minutes} min`}
+            to="Your door"
           />
           <ol className="flex flex-wrap gap-1.5 text-[0.95rem]">
             {order.timeline.map((stage) => (
@@ -161,7 +161,7 @@ function OrderCard({ order: first }: { order: Order }) {
       <p className="text-soft">
         Order {order.order_id}, {rupees(order.total)}, to {order.delivery_address}
       </p>
-      {!isCancelled && <p className="text-[0.95rem] text-soft">Demo clock: delivery takes 5 minutes.</p>}
+      {arrival && <p className="text-[0.95rem] text-soft">{arrival}</p>}
     </Panel>
   )
 }

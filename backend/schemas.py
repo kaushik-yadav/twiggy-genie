@@ -272,6 +272,9 @@ class SearchInput(ChatLimits):
 class AddToCartInput(ChatLimits):
     dish_id: RecordId = Field(description="An id such as D0001, from a search or a menu")
     quantity: whole_number(1, 50) = Field(default=1, description="Added to any already in the cart")
+    restaurant_id: RecordId | None = Field(
+        default=None, description="Not needed. If sent, the dish must be from this restaurant"
+    )
     replace_cart: bool = Field(
         default=False, description="Empty a cart that holds another restaurant's dishes first"
     )

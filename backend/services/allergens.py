@@ -9,19 +9,34 @@ TRACKED_ALLERGENS = {"peanut", "tree_nut", "dairy", "gluten", "soy", "egg", "she
 # Everyday words for each allergen, in singular form and without spaces.
 WORDS_BY_ALLERGEN = {
     "peanut": "peanut groundnut monkeynut peanutbutter moongphali moongfali mungfali mungphali "
-    "singdana shengdana satay मूंगफली 🥜",
+    "singdana singhdana shengdana verkadalai palli arachis satay मूंगफली 🥜",
     "tree_nut": "treenut cashew cashewnut kaju almond badam walnut akhrot pistachio pista hazelnut "
-    "pecan macadamia brazilnut pinenut dryfruit kajoo caju काजू बादाम अखरोट 🌰",
+    "pecan macadamia brazilnut pinenut chestnut marzipan dryfruit kajoo caju mewa "
+    "काजू बादाम अखरोट मेवा 🌰",
     "dairy": "dairy milk lactose cheese paneer panner butter ghee curd dahi yogurt yoghurt cream "
-    "malai khoya mawa whey casein buttermilk lassi doodh dudh diary panir lactos "
+    "malai khoya mawa whey casein buttermilk chaas lassi doodh dudh diary panir lactos kefir "
     "डेयरी दूध पनीर घी दही 🥛 🧀 🧈",
     "gluten": "gluten wheat maida atta suji sooji rava semolina barley rye bread roti flour "
-    "gehu celiac coeliac ग्लूटेन गेहूं मैदा 🌾",
-    "soy": "soy soya soja soybean soyabean soysauce tofu edamame सोया सोयाबीन",
-    "egg": "egg anda ande omelette omelet mayonnaise mayo अंडा अंडे 🥚",
-    "shellfish": "shellfish prawn shrimp crab lobster crustacean mollusc clam oyster squid jhinga "
-    "झींगा 🦐 🦀 🦞",
-    "fish": "fish salmon tuna machli machhli machhi मछली 🐟",
+    "seitan spelt bulgur couscous durum dalia gehu celiac coeliac ग्लूटेन गेहूं मैदा 🌾",
+    "soy": "soy soya soja soybean soyabean soysauce tofu edamame miso tempeh tamari सोया सोयाबीन",
+    "egg": "egg anda ande omelette omelet mayonnaise mayo meringue albumen albumin अंडा अंडे 🥚",
+    "shellfish": "shellfish prawn shrimp crab lobster crustacean mollusc mollusk clam oyster squid "
+    "calamari octopus cuttlefish mussel scallop cockle crawfish crayfish langoustine scampi "
+    "jhinga chingri kolambi झींगा 🦐 🦀 🦞",
+    "fish": "fish salmon tuna anchovy anchovie sardine mackerel pomfret surmai rohu hilsa "
+    "machli machhli machhi मछली 🐟",
+    # The dataset has no labels for these. They are saved, and the user is told so.
+    "sesame": "sesame til tahini gingelly तिल",
+    "mustard": "mustard sarson rai सरसों",
+    "garlic": "garlic lehsun lahsun lasun लहसुन",
+    "onion": "onion pyaz pyaaz kanda प्याज प्याज़",
+    "mushroom": "mushroom khumb khumbi मशरूम",
+    "coconut": "coconut nariyal नारियल",
+    "corn": "corn maize makai makka मक्का",
+    "msg": "msg ajinomoto monosodium glutamate",
+    "celery": "celery celeriac",
+    "lupin": "lupin lupine",
+    "sulphite": "sulphite sulfite sulphur",
 }
 
 # Words that stand for more than one allergen.
@@ -43,8 +58,13 @@ CONNECTING_WORDS = set(
 SPELLING_MATCH_SCORE = 0.8
 # Everyday words that look like a misspelled allergen, such as 'salty' and 'satay'.
 NOT_MISSPELLED = set(
-    "attach batter better bitter board bored break broad butternut claim finish flavour floor "
-    "ground handle manner pasta read ready salty".split()
+    "attach badal batter better bitter board bored break broad butternut chaat claim corner "
+    "custard finish flavour floor ground hakka handle kadai khana makhani mangwa manner pasta "
+    "read ready salty spell".split()
+)
+# They stand before 'allergy' without naming a food.
+ALLERGY_ADJECTIVES = set(
+    "bad serious strong mild kid family friend any known other major terrible huge slight".split()
 )
 # Endings that name what is left out, such as 'glutenfree' and 'eggless'.
 JOINED_ENDINGS = ("free", "less")
@@ -158,6 +178,17 @@ def find_missed_allergies(
         # In 'paneer, allergic to peanuts' the allergy is known, and paneer is the wanted dish.
         missed -= set(normalise_allergens(dish_words))
     return sorted(missed - set(already_avoided))
+
+
+def is_named_as_allergy(food: str, text: str) -> bool:
+    """'Kiwi allergy' names a food we have no word for. 'A bad allergy' names none."""
+    if len(food) < 3 or food in ALLERGY_ADJECTIVES:
+        return False
+    text = drop_denials(text)
+    after_to = re.findall(r"(?:allerg|intoleran)\w* to ([^.;!?\n]+)", text)
+    named = [re.split(r"\b(?:but|no|without|with)\b", part)[0] for part in after_to]
+    is_before = re.search(rf"\b{re.escape(food)}\w*(?: se| से)? (?:allerg|intoleran|एलर्ज)", text)
+    return bool(is_before) or any(food in part for part in named)
 
 
 # Words that show a food must be left out, in English, Hindi and Hinglish.

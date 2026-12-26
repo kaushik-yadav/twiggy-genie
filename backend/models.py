@@ -97,7 +97,7 @@ class AccessToken(Base):
     """A web session or an MCP token. Only the SHA-256 hash is stored."""
 
     __tablename__ = "access_tokens"
-    __table_args__ = (CheckConstraint("kind in ('session', 'mcp', 'genie')", name="kind_known"),)
+    __table_args__ = (CheckConstraint("kind in ('session', 'mcp')", name="kind_known"),)
 
     id: Mapped[str] = mapped_column(primary_key=True, default=new_id)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
@@ -124,7 +124,7 @@ class Cart(Base):
     )
     restaurant_id: Mapped[str | None] = mapped_column(ForeignKey("restaurants.id"))
     # Limits named in chat, enforced on top of the profile. An order ends the diets and the price
-    # limit, but allergies stay until the user clears the cart.
+    # limit, but allergies stay until the user takes them back.
     extra_diets: Mapped[list[str]] = mapped_column(default=list)
     extra_allergens: Mapped[list[str]] = mapped_column(default=list)
     max_total: Mapped[int | None]

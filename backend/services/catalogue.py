@@ -13,6 +13,7 @@ from backend.models import Address, Cart, Dish, Restaurant, User
 from backend.services.allergens import (
     WORDS_BY_ALLERGEN,
     find_missed_allergies,
+    is_named_as_allergy,
     normalise_allergens,
 )
 from backend.services.policy import Block, FoodLimits, combine_limits, find_food_blocks
@@ -292,7 +293,15 @@ def tidy_query(query: str) -> str:
     text = re.sub(r"\banaphyla\w+", "allergic", query.lower())
     # Reads 'alergic', 'allegic' and 'allregic' as allergic.
     text = re.sub(r"\bal+[er]+g", "allerg", text)
+    # 'Pure veg' describes a person, not one dish.
+    text = re.sub(r"\bpure[\s-]*veg(?:etarian)?\b", "vegetarian", text)
     return re.sub(r"\w+", lambda word: "" if word[0] in SERVING_WORDS else word[0], text)
+
+
+def is_food(name: str, query: str, vocabulary: set[str]) -> bool:
+    """False for the cutlery in 'no cutlery', which must not be saved like an allergy."""
+    is_known = name in WORDS_BY_ALLERGEN or name in vocabulary
+    return is_known or is_named_as_allergy(name, tidy_query(query))
 
 
 def drop_restaurant_names(words: list[str], query: str, matching: list[Dish]) -> list[str]:
@@ -351,7 +360,7 @@ def search_restaurants(db: Session, user: User, filters: SearchFilters) -> Searc
         left_out_dishes=dict(left_out),
         closed_restaurants=sorted(closed_names),
         meaning=meaning,
-        avoided_foods=[food for food in avoided if food in WORDS_BY_ALLERGEN or food in vocabulary],
+        avoided_foods=[food for food in avoided if is_food(food, query, vocabulary)],
         ignored_words=drop_restaurant_names(meaning.ignored, query, matching_dishes),
         unmatched_words=drop_restaurant_names(meaning.unknown_words, query, matching_dishes),
         similar_restaurant_names=similar_names,

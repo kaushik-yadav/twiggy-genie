@@ -133,6 +133,15 @@ CLAIMS_OPTIONS = re.compile(
     r"[^.!?]{0,60}\b(?:options?|dishes|choices|picks|ideas|alternatives)\b"
     r"|\b(?:yeh|ye|yahan)\b[^.!?]{0,40}\boptions?\b[^.!?]{0,20}\bhain\b"
 )
+# "Did you mean one of these?" with nothing to choose from.
+POINTS_AT_CHOICES = re.compile(
+    r"\b(?:one|which|any|either) (?:one )?of (?:these|those|them|the following)\b"
+    r"|\b(?:in|un)\s?mein se\b|(?:इन|उन)में से"
+)
+# "What would you like to eat?" cannot be answered with yes.
+OPEN_QUESTION = re.compile(
+    r"\b(?:what|which|where|how many|how much|kya|kaun\w*|kitn\w*|kahan)\b|क्या|कौन|कितन|कहाँ"
+)
 WANTS_ANOTHER = re.compile(
     r"\b(?:something|anything|some|any|kuch|koi) (?:else|other|different|aur|alag)\b"
     r"|\banother (?:one|dish|option|idea)\b|\bdifferent (?:one|dish|option)s?\b"
@@ -244,6 +253,12 @@ def asks_to_repeat(message: str) -> bool:
     return bool(REPEAT_REQUEST.fullmatch(" ".join(words)))
 
 
+def only_clears(message: str) -> bool:
+    """'Nahi, cancel kar do' wants an empty cart and nothing after it."""
+    words = [word for word in exact_words(message) if word not in POLITE_WORDS]
+    return contains_only(words, NO_PHRASES + CANCEL_PHRASES + CLEAR_PHRASES)
+
+
 def asks_for_review(message: str) -> bool:
     """The 'Review order' button in the cart sends these words."""
     return " ".join(exact_words(message)) in ("review my order", "review order")
@@ -276,6 +291,16 @@ def asks_to_remove(message: str) -> bool:
 
 def claims_options(answer: str) -> bool:
     return bool(CLAIMS_OPTIONS.search(answer.lower()))
+
+
+def points_at_choices(answer: str) -> bool:
+    return bool(POINTS_AT_CHOICES.search(answer.lower()))
+
+
+def asks_open_question(answer: str) -> bool:
+    """True for 'What would you like?', but not for 'Should I add it?'."""
+    questions = re.findall(r"[^.!?।]*\?", answer.lower())
+    return bool(questions) and bool(OPEN_QUESTION.search(questions[-1]))
 
 
 def suggests_more(answer: str) -> bool:

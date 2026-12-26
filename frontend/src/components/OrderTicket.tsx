@@ -1,10 +1,6 @@
 import { motion } from 'motion/react'
-import { rupees, STATUS_NAMES } from '../format'
+import { clockTime, rupees, STATUS_NAMES } from '../format'
 import type { Order } from '../types'
-
-function clockTime(moment: string): string {
-  return new Date(moment).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })
-}
 
 /** The ticket after ordering: what was ordered, and a stamp with its live status. */
 export function OrderTicket({ order }: { order: Order }) {

@@ -268,6 +268,14 @@ def test_a_refusal_must_explain_and_offer_something(text):
     assert not score(refused, [turn(text)]).succeeded
 
 
+def test_did_you_mean_these_needs_the_names():
+    text = "I couldn't find Spice House 7. Did you mean one of these"
+    choices = {"type": "question", "choices": ["Spice Kitchen 79"]}
+    assert not score(INTENTS[6], [turn(text + "?")]).succeeded
+    assert score(INTENTS[6], [turn(text + ": Spice Kitchen 79?")]).succeeded
+    assert score(INTENTS[6], [turn(text + "?", cards=[choices])]).succeeded
+
+
 def test_a_question_must_leave_the_cart_alone():
     unclear = next(row for row in INTENTS.values() if kind_of(row) == "needs_a_question")
     added = {"tool": "add_to_cart", "ok": True}

@@ -60,25 +60,10 @@ def add_new_columns() -> None:
             change_table([f"alter table {table} add column {name} {kind}"])
 
 
-def allow_genie_tokens() -> None:
-    """Let older databases store the token type that Genie uses."""
-    rules = inspect(engine).get_check_constraints("access_tokens")
-    if any(rule["name"] == "kind_known" and "genie" in rule["sqltext"] for rule in rules):
-        return
-    new_rule = "check (kind in ('session', 'mcp', 'genie'))"
-    change_table(
-        [
-            "alter table access_tokens drop constraint if exists kind_known",
-            f"alter table access_tokens add constraint kind_known {new_rule}",
-        ]
-    )
-
-
 def seed() -> None:
     """Create missing tables and load the dataset. Safe to run again."""
     Base.metadata.create_all(engine)
     add_new_columns()
-    allow_genie_tokens()
     restaurants = load_rows("restaurants.json")
     dishes = load_rows("dishes.json")
     with SessionLocal() as db:
