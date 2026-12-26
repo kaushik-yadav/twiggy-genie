@@ -15,6 +15,7 @@ from backend.services.carts import (
 from backend.services.catalogue import (
     DishView,
     RestaurantResult,
+    SearchFilters,
     SearchResult,
     distance_to_user,
 )
@@ -156,7 +157,7 @@ def show_restaurant_match(result: RestaurantResult) -> RestaurantMatch:
     )
 
 
-def show_search(user: User, result: SearchResult) -> SearchOutput:
+def show_search(user: User, result: SearchResult, filters: SearchFilters) -> SearchOutput:
     limits = AppliedLimits(
         city=user.address.city,
         diets=result.limits.diets,
@@ -171,7 +172,7 @@ def show_search(user: User, result: SearchResult) -> SearchOutput:
         fitting_dishes=result.fitting_dishes,
         only_dish=result.only_dish,
         unsafe_dishes=result.unsafe_dishes,
-        note=write_search_note(result),
+        note=write_search_note(result, filters),
         left_out_dishes=result.left_out_dishes,
         closed_restaurants=result.closed_restaurants,
         similar_restaurant_names=result.similar_restaurant_names,

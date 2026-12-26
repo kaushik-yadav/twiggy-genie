@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from backend.agent.llm import Message, ModelReply, ModelRequest, ask_model, drop_broken_characters
 from backend.agent.menu_words import find_restaurants, list_amounts
-from backend.services.allergens import WORDS_BY_ALLERGEN, normalise_allergens
+from backend.services.allergens import find_allergens
 from backend.services.search_words import DIET_WORDS
 from backend.services.words import split_words
 
@@ -119,7 +119,7 @@ def find_left_out_limits(scope: Scope) -> dict:
     if not scope.text and not AVOIDS.search(text):
         # 'Tell me a joke about eggs' names no limit.
         return {}
-    allergens = [name for name in normalise_allergens([text]) if name in WORDS_BY_ALLERGEN]
+    allergens = find_allergens(text)
     named = {DIET_WORDS[word] for word in split_words(text) if word in DIET_WORDS}
     diets = [diet for diet in STRICTEST_DIETS if diet in named]
     amounts = [int(number) for number in list_amounts(text)] if PRICE_WORDS.search(text) else []

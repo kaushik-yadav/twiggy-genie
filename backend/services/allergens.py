@@ -62,6 +62,17 @@ NOT_MISSPELLED = set(
     "custard finish flavour floor ground hakka handle kadai khana makhani mangwa manner pasta "
     "read ready salty spell".split()
 )
+# Too short to compare letter by letter.
+SHORT_TYPOS = {
+    "eg": "egg", "egs": "egg", "ege": "egg", "eeg": "egg", "agg": "egg", "fsh": "fish",
+    "fihs": "fish", "pnut": "peanut", "ghii": "dairy", "gee": "dairy", "mlk": "dairy",
+    "mik": "dairy", "tofoo": "soy", "soi": "soy", "wht": "gluten",
+}  # fmt: skip
+# Foods with a name close to an allergen, which mean only themselves.
+OTHER_FOODS = set(
+    "chana chawal curry dhania kesar mango matar palak peach ragi rajma shell sweet "
+    "tamarind".split()
+)
 # They stand before 'allergy' without naming a food.
 ALLERGY_ADJECTIVES = set(
     "bad serious strong mild kid family friend any known other major terrible huge slight".split()
@@ -91,13 +102,53 @@ def look_up_exact(word: str) -> list[str]:
     return []
 
 
+def is_another_food(word: str) -> bool:
+    return word in NOT_MISSPELLED or word in OTHER_FOODS
+
+
 def look_up_misspelled(word: str) -> set[str]:
     """Find every allergen a word may stand for: 'almon' is as close to salmon as to almond."""
     singular = word.removesuffix("free").removesuffix("s")
-    if len(singular) < 5 or singular in NOT_MISSPELLED:
+    if len(singular) < 5 or is_another_food(singular):
         return set()
     similar = get_close_matches(singular, WORD_INDEX, n=3, cutoff=SPELLING_MATCH_SCORE)
     return {allergen for match in similar for allergen in WORD_INDEX[match]}
+
+
+def count_typos(first: str, second: str) -> int:
+    """Letters added, missing, wrong or swapped with the next one."""
+    before_last: list[int] = []
+    last = list(range(len(second) + 1))
+    for row, letter in enumerate(first, 1):
+        current = [row]
+        for column, other in enumerate(second, 1):
+            typos = min(last[column] + 1, current[-1] + 1, last[column - 1] + (letter != other))
+            swapped = other + second[column - 2]
+            if row > 1 and column > 1 and first[row - 2 : row] == swapped:
+                typos = min(typos, before_last[column - 2] + 1)
+            current.append(typos)
+        before_last, last = last, current
+    return last[-1]
+
+
+def look_up_typo(word: str) -> set[str]:
+    """Only for a list of foods to avoid, where 'pinuts' and 'mlik' can mean nothing else."""
+    singular = word.removesuffix("free").removesuffix("s")
+    short = SHORT_TYPOS.get(word) or SHORT_TYPOS.get(singular)
+    if short:
+        return {short}
+    if len(singular) < 4 or is_another_food(singular):
+        return set()
+    typos = {
+        known: count_typos(singular, known)
+        for known in WORD_INDEX
+        if len(known) > 2 and known[0] == singular[0]
+    }
+    fewest = min(typos.values(), default=9)
+    if fewest > (1 if len(singular) == 4 else 2):
+        return set()
+    closest = [known for known, count in typos.items() if count == fewest]
+    return {allergen for known in closest for allergen in WORD_INDEX[known]}
 
 
 def is_connecting_word(word: str) -> bool:
@@ -105,7 +156,7 @@ def is_connecting_word(word: str) -> bool:
     return word in CONNECTING_WORDS or singular in CONNECTING_WORDS or word == "allergies"
 
 
-def parse_allergen_text(text: str) -> set[str]:
+def parse_allergen_text(text: str, is_food_list: bool) -> set[str]:
     """Read every allergen in a text. Words we do not know are kept, never dropped."""
     # Drops words like can't and the end of cow's, but keeps a quoted 'peanut'.
     plain_text = re.sub(r"\w+n['’]t\b|(?<=\w)['’](?:s|m|d|re|ve|ll)\b", " ", text.lower())
@@ -115,11 +166,11 @@ def parse_allergen_text(text: str) -> set[str]:
     found = set()
     # Split first, so that 'shell, fish' is not read as shellfish.
     for phrase in re.split(r"[,;&/|\n，、]", plain_text):
-        found.update(parse_phrase(tokenise(phrase)))
+        found.update(parse_phrase(tokenise(phrase), is_food_list))
     return found
 
 
-def parse_phrase(words: list[str]) -> set[str]:
+def parse_phrase(words: list[str], is_food_list: bool) -> set[str]:
     """Look up each word, trying it joined with the next one first, as in 'tree nut'."""
     found = set()
     position = 0
@@ -133,7 +184,8 @@ def parse_phrase(words: list[str]) -> set[str]:
         word = words[position]
         if not is_connecting_word(word):
             # A misspelled word is kept beside the guess, so a wrong guess never hides a food.
-            found.update(look_up_exact(word) or {word, *look_up_misspelled(word)})
+            typos = look_up_typo(word) if is_food_list else set()
+            found.update(look_up_exact(word) or {word, *look_up_misspelled(word), *typos})
         position += 1
     return found
 
@@ -142,8 +194,20 @@ def normalise_allergens(names: list[str]) -> list[str]:
     """Turn user wording such as 'Tree nuts' or 'fish and milk' into allergen names."""
     result = set()
     for name in names:
-        result.update(parse_allergen_text(name))
+        result.update(parse_allergen_text(name, is_food_list=True))
     return sorted(result)
+
+
+def find_allergens(text: str) -> list[str]:
+    """The allergens a whole message names. Here 'plain' or 'cheap' must not become a typo."""
+    return sorted(parse_allergen_text(text, is_food_list=False) & WORDS_BY_ALLERGEN.keys())
+
+
+def read_typo(allergen: str) -> list[str]:
+    """What a word we have no labels for was read as, such as 'pinuts'."""
+    if allergen in WORDS_BY_ALLERGEN or look_up_exact(allergen):
+        return []
+    return sorted(look_up_misspelled(allergen) | look_up_typo(allergen))
 
 
 # "No peanut allergy" denies one, but "no im allergic to peanuts" does not.
@@ -173,7 +237,7 @@ def find_missed_allergies(
     text = drop_denials(text)
     if not re.search(r"allerg|intoleran|coeliac|celiac|एलर्ज", text):
         return []
-    missed = {name for name in normalise_allergens([text]) if name in WORDS_BY_ALLERGEN}
+    missed = set(find_allergens(text))
     if any(name in WORDS_BY_ALLERGEN for name in already_avoided):
         # In 'paneer, allergic to peanuts' the allergy is known, and paneer is the wanted dish.
         missed -= set(normalise_allergens(dish_words))

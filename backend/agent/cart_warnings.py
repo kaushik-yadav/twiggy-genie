@@ -34,6 +34,11 @@ TRANSLATIONS = [
         r"बनती हैं।",
     ),
     (
+        r"'(.+)' was read as (.+)\. Please check that this is right\.",
+        r"'\1' ko \2 samjha gaya. Dekh lijiye, kya yeh sahi hai.",
+        r"'\1' को \2 समझा गया। देख लीजिए, क्या यह सही है।",
+    ),
+    (
         r"Twiggy has no vegan labels\. .+",
         r"Twiggy ke paas vegan ki jaankari nahi hai. Bina dairy wali vegetarian dishes dikha raha "
         r"hoon, ek baar pakka kar lijiye.",

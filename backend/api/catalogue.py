@@ -46,7 +46,7 @@ def count_fit(choice: Annotated[FitInput, Query()], db: Database) -> FitOutput:
 def search(query: Annotated[SearchInput, Query()], user: Shopper, db: Database) -> SearchOutput:
     filters = catalogue.SearchFilters(**query.model_dump())
     result = catalogue.search_restaurants(db, user, filters)
-    return show_search(user, result)
+    return show_search(user, result, filters)
 
 
 @router.get("/{restaurant_id}/menu")

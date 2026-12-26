@@ -3,6 +3,7 @@ import pytest
 from backend.errors import TwiggyError
 from backend.models import Cart, Dish, User
 from backend.services.allergens import (
+    find_allergens,
     find_missed_allergies,
     find_named_allergies,
     normalise_allergens,
@@ -275,3 +276,36 @@ def test_allergic_to_is_read_in_code(text, expected):
 def test_denying_one_allergy_keeps_the_others(text, named):
     assert find_named_allergies(text) == named
     assert find_missed_allergies(text, [], []) == named
+
+
+@pytest.mark.parametrize(
+    ("written", "expected"),
+    [
+        ("pinuts", "peanut"), ("pnut", "peanut"), ("peenuts", "peanut"), ("penuts", "peanut"),
+        ("egs", "egg"), ("eg", "egg"), ("eggz", "egg"), ("dary", "dairy"), ("mlik", "dairy"),
+        ("cheez", "dairy"), ("ghii", "dairy"), ("dahee", "dairy"), ("weat", "gluten"),
+        ("gluton", "gluten"), ("cashu", "tree_nut"), ("almods", "tree_nut"), ("pran", "shellfish"),
+        ("shirmp", "shellfish"), ("tofoo", "soy"), ("fihs", "fish"),
+    ],
+)  # fmt: skip
+def test_misspelled_allergies_block_the_real_food(written, expected):
+    assert expected in normalise_allergens([written])
+    # The user hears how the word was read.
+    warning = find_label_gaps(FoodLimits((), tuple(normalise_allergens([written]))))[0]
+    assert f"'{written}' was read as" in warning
+
+
+@pytest.mark.parametrize("food", ["mango", "curry", "chana", "peach", "kiwi", "beef", "rice"])
+def test_other_foods_are_not_read_as_a_typo(food):
+    assert normalise_allergens([food]) == [food]
+
+
+def test_a_message_is_read_more_strictly_than_a_list_of_foods():
+    assert find_allergens("any plain cheap meal, mlik") == []
+    assert find_allergens("no peanuts and no milk") == ["dairy", "peanut"]
+
+
+def test_mutton_blocks_a_dish_made_with_it():
+    for allergen in ("mutton", "lamb"):
+        assert find_blocks(make_dish("Rogan Josh (Large)"), "nonveg", [allergen])
+        assert not find_blocks(make_dish("Butter Chicken"), "nonveg", [allergen])
