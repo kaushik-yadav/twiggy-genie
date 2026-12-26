@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session, joinedload, selectinload
+from sqlalchemy.orm import Session, joinedload
 
 from backend.errors import TwiggyError
 from backend.models import Cart, Confirmation, Order, OrderItem, User, utc_now
@@ -211,8 +211,9 @@ def get_order(db: Session, user: User, order_id: str | None, lock: bool = False)
 
 def list_orders(db: Session, user: User, limit: int = 20) -> list[Order]:
     statement = select(Order).where(Order.user_id == user.id)
-    statement = statement.options(joinedload(Order.restaurant), selectinload(Order.items))
-    return list(db.scalars(statement.order_by(Order.placed_at.desc()).limit(limit)))
+    statement = statement.options(joinedload(Order.restaurant), joinedload(Order.items))
+    newest_first = statement.order_by(Order.placed_at.desc()).limit(limit)
+    return list(db.scalars(newest_first).unique())
 
 
 def find_usual_order(db: Session, user: User) -> Order | None:

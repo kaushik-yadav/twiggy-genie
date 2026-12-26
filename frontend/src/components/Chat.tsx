@@ -5,7 +5,6 @@ import { rupees, withRupeeSign } from '../format'
 import { listStarters, nameMealTime } from '../starters'
 import type { Card, Cart, Message, Profile, UsualOrder } from '../types'
 import type { useChat } from '../useChat'
-import { warmUpEar } from '../ear'
 import { useWriter, type Script } from '../script'
 import { morph } from '../motion'
 import { preparePlayer } from '../speech'
@@ -63,11 +62,6 @@ export function Chat(props: Props) {
   const { messages, isBusy, unsentText, send, placedOrder, forgetPlacedOrder } = chat
   const dictation = useDictation(useWriter(), setDraft)
 
-  useEffect(() => {
-    const timer = setTimeout(() => void warmUpEar(), 1500)
-    return () => clearTimeout(timer)
-  }, [])
-
   // It is never sent again by itself, because that could add a dish twice.
   useEffect(() => setDraft((current) => current || unsentText), [unsentText])
 
@@ -120,7 +114,7 @@ export function Chat(props: Props) {
   }
 
   async function sendDraft(): Promise<void> {
-    if (isBusy || dictation.stage === 'starting' || dictation.stage === 'finishing') return
+    if (isBusy || ['starting', 'asking', 'finishing'].includes(dictation.stage)) return
     const isListening = dictation.stage === 'listening'
     // Sent in the middle of speaking, so the last words come first.
     const text = (isListening ? await dictation.finish() : draft).trim()

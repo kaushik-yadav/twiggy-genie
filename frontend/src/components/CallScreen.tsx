@@ -24,6 +24,7 @@ const CLOSES_AFTER_MS = 3500
 
 const MOODS: Record<CallStage, Mood> = {
   starting: 'calm',
+  asking: 'calm',
   listening: 'listening',
   thinking: 'thinking',
   speaking: 'talking',
@@ -31,12 +32,13 @@ const MOODS: Record<CallStage, Mood> = {
 }
 
 function describeStage(stage: CallStage, isMuted: boolean, answer: Message | undefined): string {
-  if (stage === 'starting') return 'Connecting'
+  if (stage === 'starting') return ''
+  if (stage === 'asking') return 'Allow the microphone, then speak'
   if (stage === 'speaking') return 'Speak or tap Genie to interrupt'
   if (stage === 'ended') return 'Call ended'
   if (stage === 'listening') return isMuted ? 'Your microphone is off' : 'Listening'
   const running = answer?.steps.filter((step) => step.ok === undefined).at(-1)
-  return running ? withRupeeSign(running.label) : 'One moment'
+  return running ? withRupeeSign(running.label) : 'Thinking'
 }
 
 function formatTime(seconds: number): string {
@@ -99,7 +101,7 @@ export function CallScreen({ chat, cart, onScript, onClose }: Props) {
               <VoiceRing stage={stage} measure={call.measure} />
               <Genie mood={MOODS[stage]} className="size-[38%]" />
             </motion.button>
-            <p className={stage === 'thinking' || stage === 'starting' ? 'shimmer' : 'text-soft'}>
+            <p className={stage === 'thinking' || stage === 'asking' ? 'shimmer' : 'text-soft'}>
               {describeStage(stage, isMuted, answer)}
             </p>
             <p

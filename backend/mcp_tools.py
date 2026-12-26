@@ -73,7 +73,7 @@ def update_cart_item(db: Session, user: User, body: UpdateCartItemInput) -> Cart
 
 
 def view_cart(db: Session, user: User, body: NoInput) -> CartOutput:
-    return show_cart(user, carts.get_cart(db, user, lock=True))
+    return show_cart(user, carts.get_cart(db, user))
 
 
 def clear_cart(db: Session, user: User, body: ClearCartInput) -> CartOutput:

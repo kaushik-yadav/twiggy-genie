@@ -1,4 +1,5 @@
 import asyncio
+import inspect
 import json
 import re
 import secrets
@@ -97,6 +98,10 @@ NO_OPTIONS_NOTE = (
 Emit = Callable[[dict], Awaitable[None]]
 AskModel = Callable[[ModelRequest], AsyncIterator[object]]
 FindFoodPart = Callable[[str, str], Awaitable[Scope]]
+# Filters that say what someone feels like. A saved diet or allergy does not.
+WISHES = (
+    "cuisine", "max_price", "min_rating", "max_eta_minutes", "min_spice", "max_spice",
+)  # fmt: skip
 
 
 @dataclass
@@ -155,13 +160,26 @@ def history_of_user(messages: list[dict]) -> list[dict]:
     return [entry for entry in messages if entry["role"] == "user"]
 
 
+def wants_choices(message: str) -> bool:
+    return wants_ideas(message) or wants_another(message)
+
+
+def find_wanted_dishes(dishes: list[dict], arguments: dict) -> list[dict]:
+    """Dishes that surely are what was asked for. Anything less certain is left to the model."""
+    words = set(split_words(str(arguments.get("query") or "")))
+    if not words:
+        has_wish = any(arguments.get(name) is not None for name in WISHES)
+        return dishes if has_wish else []
+    return [dish for dish in dishes if words <= set(split_words(dish["name"]))]
+
+
 class GenieTurn:
     """Everything Genie does with one message. Events go to the browser as they happen."""
 
     def __init__(
         self,
         chat: Chat,
-        context: dict,
+        context: dict | Awaitable[dict],
         tools: TwiggyTools,
         emit: Emit,
         ask: AskModel = ask_model,
@@ -723,7 +741,7 @@ class GenieTurn:
         was_reminded = False
         for number in range(1, MAX_MODEL_CALLS + 1):
             is_last = number == MAX_MODEL_CALLS or self.usage.tool_calls >= MAX_TOOL_CALLS
-            offered_tools = [] if is_last else self.tools.list_for_model(self.can_ask)
+            offered_tools = [] if is_last else self.list_tools()
             reply = await self.ask_once(offered_tools)
             if number == 1:
                 must_restart = await self.keep_food_part(await scope_check)
@@ -732,7 +750,7 @@ class GenieTurn:
                 if names_health(self.last_message()):
                     await self.say(self.phrases.get("ask_a_doctor"))
                 if must_restart:
-                    reply = await self.ask_once(self.tools.list_for_model(self.can_ask))
+                    reply = await self.ask_once(self.list_tools())
             self.entries.append(reply)
             can_remind = not is_last and not was_reminded and not reply.tool_calls
             reminder = self.find_reminder(reply.text) if can_remind else None
@@ -745,7 +763,9 @@ class GenieTurn:
             if reply.text and not reply.tool_calls:
                 await self.say_checked(reply.text, self.phrases.get("only_food"))
             has_failed = False
-            for call in reply.tool_calls:
+            # An allergy is saved before a search can fill the cart, in whatever order they came.
+            calls = sorted(reply.tool_calls, key=lambda call: call.name != "save_limits")
+            for call in calls:
                 result = SKIPPED if has_failed else await self.handle_call(call)
                 has_failed = not result.ok
                 self.entries.append(ToolOutput(call, text_for_model(result)))
@@ -755,6 +775,9 @@ class GenieTurn:
                 break
         if not self.text:
             await self.say("Sorry, I could not finish that. Could you say it another way?")
+
+    def list_tools(self) -> list[dict]:
+        return self.tools.list_for_model(self.can_ask, self.is_call)
 
     def find_reminder(self, answer: str) -> str | None:
         """'I will look that up' or 'here are some options' would leave the user with nothing."""
@@ -783,6 +806,8 @@ class GenieTurn:
     async def add_context(self) -> None:
         """Tell the model the real cart, so 'make it two' never works on a remembered one."""
         cart = await self.load_cart()
+        if inspect.isawaitable(self.context):
+            self.context = await self.context
         facts = json.dumps(self.context, ensure_ascii=False)
         state = f"User: {facts}\nCart now: {text_for_model(cart)}"
         if not self.can_ask:
@@ -797,7 +822,8 @@ class GenieTurn:
             state += "\nThey name a health condition. Never say that food is safe, healthy or fine "
             state += "for it. The app tells them to ask a doctor."
         if self.is_call:
-            state += "\nThey are on a voice call. Use one short spoken sentence."
+            state += "\nThey are on a voice call. Use one short spoken sentence. Send all the "
+            state += "calls you need in one reply, because they wait in silence for each reply."
         if self.was_order_placed():
             state += "\nTheir order is placed and they were told. Do not speak about its status "
             state += "unless this message asks for it."
@@ -928,6 +954,8 @@ class GenieTurn:
             result = await self.change_cart(call.name, call.arguments)
         elif call.name == "track_order":
             result = await self.track_order(call.arguments)
+        elif call.name == "search_restaurants":
+            result = await self.search(call.arguments)
         elif self.tools.needs_yes(call.name):
             result = await self.hold_action(call.name, call.arguments)
         elif call.name == "save_limits" and self.is_saved_already(call.arguments):
@@ -935,6 +963,48 @@ class GenieTurn:
         else:
             result = await self.use_tool(call.name, call.arguments)
         return result
+
+    async def search(self, arguments: dict) -> ToolResult:
+        """In a call the model says at once what the search is for, so it is not asked again."""
+        then = arguments.pop("then", None)
+        portions = read_count(arguments.pop("portions", None))
+        order_limit = arguments.pop("max_total", None)
+        if arguments.get("max_price") is None and order_limit is not None:
+            # The search only knows a price per dish, and one dish cannot cost more than the order.
+            arguments["max_price"] = order_limit
+        result = await self.use_tool("search_restaurants", arguments)
+        if not self.is_call or not result.ok or self.not_found:
+            return result
+        best = self.find_best_dishes(result.body, arguments.get("sort_by"), portions)
+        if then == "offer" and best and wants_choices(self.message):
+            dish_ids = [dish["dish_id"] for dish in best[:3]]
+            await self.offer_dishes({"dish_ids": dish_ids, "portions": portions})
+        wanted = find_wanted_dishes(best, arguments)
+        if then == "order" and wanted and not self.cart["items"]:
+            return await self.order_best(wanted[0], portions, result)
+        return result
+
+    def find_best_dishes(self, found: dict, sort_by: str | None, portions: int) -> list[dict]:
+        """Different dishes of one search, best first, without the ones they know already."""
+        old_ids = {item["dish_id"] for item in self.cart["items"]}
+        if wants_another(self.message):
+            old_ids |= set(self.list_shown_ids())
+        dishes = [
+            dish
+            for dish_id, dish in self.seen_dishes.items()
+            if self.sources[dish_id] is found
+            and dish_id not in old_ids
+            and not self.is_too_expensive(dish, portions)
+        ]
+        return cards.pick_different(cards.sort_dishes(dishes, sort_by), len(dishes))
+
+    async def order_best(self, dish: dict, portions: int, found: ToolResult) -> ToolResult:
+        added = await self.add_to_cart({"dish_id": dish["dish_id"], "quantity": portions})
+        if not added.ok:
+            # The model goes on from the search, as if it had only looked.
+            return found
+        await self.say(self.phrases.get("good_match"))
+        return await self.preview_order({})
 
     def is_saved_already(self, arguments: dict) -> bool:
         """True when the cart keeps to all of these limits, so saving them only takes time."""

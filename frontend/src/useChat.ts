@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, callApi, streamChat } from './api'
 import type { Script } from './script'
+import type { Speech } from './speech'
 import type { Cart, ChatEvent, Message, Order } from './types'
 
 const STORAGE_KEY = 'twiggy-chat'
@@ -74,9 +75,8 @@ function findPlacedOrder(answer: Message, event: ChatEvent): Order | null {
 
 interface SendOptions {
   askId?: string | null
-  isCall?: boolean
-  /** The message was taken. Quick means that the answer needs no thinking. */
-  onTaken?: (isQuick: boolean) => void
+  /** Reads the answer aloud, in a call. */
+  speech?: Speech
 }
 
 /** The newest question on this page. The server ignores a yes to any other one. */
@@ -160,7 +160,7 @@ export function useChat(
       if (isSending.current) return null
       isSending.current = true
       const before = shown.current
-      const { askId = findAskId(before), isCall = false, onTaken } = options
+      const { askId = findAskId(before), speech } = options
       let answer = emptyAnswer()
       const show = () => setMessages((current) => [...current.slice(0, -1), answer])
       setIsBusy(true)
@@ -173,22 +173,26 @@ export function useChat(
         ask_id: askId,
         keep_limits: true,
         script,
-        is_call: isCall,
+        is_call: speech !== undefined,
       }
       try {
-        await streamChat(body, (event) => {
+        const takeEvent = (event: ChatEvent) => {
+          if (event.type === 'clip' || event.type === 'sound' || event.type === 'spoken') {
+            speech?.take(event)
+            return
+          }
           if (event.type === 'chat') {
             chatId.current = event.chat_id
             sessionStorage.setItem(STORAGE_KEY, event.chat_id)
             sessionStorage.removeItem(UNSENT_KEY)
-            onTaken?.(event.is_quick ?? false)
           }
           if (event.type === 'cart') onCart(event.cart)
           answer = applyEvent(answer, event)
           show()
           const placed = findPlacedOrder(answer, event)
           if (placed) setPlacedOrder(placed)
-        })
+        }
+        await streamChat(body, takeEvent, speech?.signal)
       } catch (error) {
         if (error instanceof ApiError) sessionStorage.removeItem(UNSENT_KEY)
         if (error instanceof ApiError && error.status === 401) onLoggedOut()

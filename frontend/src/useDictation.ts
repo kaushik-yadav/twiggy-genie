@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError } from './api'
-import { describeMicrophoneProblem, openEar, type Ear } from './ear'
+import { describeMicrophoneProblem, mustAskForMicrophone, openEar, type Ear } from './ear'
 
 const NOTHING_HEARD_MS = 9000
 const LONGEST_MESSAGE = 500
 
-export type DictationStage = 'idle' | 'starting' | 'listening' | 'paused' | 'finishing'
+export type DictationStage = 'idle' | 'starting' | 'asking' | 'listening' | 'paused' | 'finishing'
 
 /** Types what the user says into the message box. It never sends anything by itself. */
 export function useDictation(write: (spoken: string) => string, onDraft: (text: string) => void) {
@@ -46,23 +46,29 @@ export function useDictation(write: (spoken: string) => string, onDraft: (text: 
       setProblem('')
       if (spoken) onDraft(joinNow.current(spoken))
     }
-    try {
-      const opened = await openEar('dictation', mine.signal, showWords, stop)
-      ear.current = opened
-      opened.setGate(true)
-      setStage('listening')
-      const timers = [
-        setTimeout(() => {
-          if (!isHeard.current) setProblem('I do not hear anything yet. Check your microphone.')
-        }, NOTHING_HEARD_MS),
-        // The text stays in the box when the time is up.
-        setTimeout(() => void finish(), (opened.secondsAllowed - 4) * 1000),
-      ]
-      mine.signal.addEventListener('abort', () => timers.forEach(clearTimeout))
-    } catch (error) {
+    const later = (action: () => void, milliseconds: number) => {
+      const timer = setTimeout(action, milliseconds)
+      mine.signal.addEventListener('abort', () => clearTimeout(timer))
+    }
+    const fail = (error: unknown) => {
       if (mine.signal.aborted) return
       stop()
-      setProblem(error instanceof ApiError ? error.message : describeMicrophoneProblem(error))
+      if (error) setProblem(error instanceof ApiError ? error.message : describeMicrophoneProblem(error))
+    }
+    try {
+      if (await mustAskForMicrophone()) setStage('asking')
+      ear.current = await openEar('dictation', mine.signal, {
+        onWords: showWords,
+        // The text stays in the box when the time is up.
+        onConnected: (seconds) => later(() => void finish(), (seconds - 4) * 1000),
+        onLost: fail,
+      })
+      setStage('listening')
+      later(() => {
+        if (!isHeard.current) setProblem('I do not hear anything yet. Check your microphone.')
+      }, NOTHING_HEARD_MS)
+    } catch (error) {
+      fail(error)
     }
   }
 
@@ -84,7 +90,7 @@ export function useDictation(write: (spoken: string) => string, onDraft: (text: 
 
   function resume(draft: string): void {
     textBefore.current = draft.trim()
-    ear.current?.setGate(true)
+    ear.current?.startSentence()
     setStage('listening')
   }
 

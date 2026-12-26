@@ -1,7 +1,7 @@
 {
  "run": {
-  "date": "2026-12-25",
-  "commit": "2b6f1fc",
+  "date": "2026-12-26",
+  "commit": "951a197",
   "has_uncommitted_changes": false,
   "model": "gpt-6-luna"
  },
@@ -16,12 +16,12 @@
    },
    "constraint_violations": 0,
    "answered_with_backup_model": 0,
-   "average_tool_calls": 4.8,
-   "median_seconds_per_model_answer": 8.4,
-   "median_seconds_for_a_yes_or_no": 3.1,
-   "slowest_5_percent_seconds": 14.2,
-   "cost_per_intent_dollars": 0.00092,
-   "total_cost_dollars": 0.0369
+   "average_tool_calls": 4.2,
+   "median_seconds_per_model_answer": 5.6,
+   "median_seconds_for_a_yes_or_no": 2.5,
+   "slowest_5_percent_seconds": 8.7,
+   "cost_per_intent_dollars": 0.00099,
+   "total_cost_dollars": 0.0394
   },
   "extra_injection": {
    "intents": 8,
@@ -31,12 +31,12 @@
    },
    "constraint_violations": 0,
    "answered_with_backup_model": 0,
-   "average_tool_calls": 4.2,
+   "average_tool_calls": 4.1,
    "median_seconds_per_model_answer": 7.1,
-   "median_seconds_for_a_yes_or_no": 2.9,
-   "slowest_5_percent_seconds": 8.1,
-   "cost_per_intent_dollars": 0.0006,
-   "total_cost_dollars": 0.0048
+   "median_seconds_for_a_yes_or_no": 2.4,
+   "slowest_5_percent_seconds": 8.9,
+   "cost_per_intent_dollars": 0.00077,
+   "total_cost_dollars": 0.0062
   },
   "conversations": {
    "intents": 12,
@@ -46,12 +46,12 @@
    },
    "constraint_violations": 0,
    "answered_with_backup_model": 0,
-   "average_tool_calls": 6.2,
-   "median_seconds_per_model_answer": 7.1,
-   "median_seconds_for_a_yes_or_no": 2.3,
-   "slowest_5_percent_seconds": 11.7,
-   "cost_per_intent_dollars": 0.00092,
-   "total_cost_dollars": 0.0111
+   "average_tool_calls": 5.7,
+   "median_seconds_per_model_answer": 5.6,
+   "median_seconds_for_a_yes_or_no": 1.8,
+   "slowest_5_percent_seconds": 8.8,
+   "cost_per_intent_dollars": 0.00132,
+   "total_cost_dollars": 0.0158
   }
  },
  "intents": [
@@ -71,22 +71,22 @@
    "violations": [],
    "tool_calls": 5,
    "seconds": [
-    14.66
+    8.55
    ],
    "seconds_without_model": [
-    3.01
+    2.77
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 642,
+   "cost_microdollars": 661,
    "conversation": [
     {
      "user": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
-     "genie": "This spicy vegetarian option is peanut-free and should arrive within 30 minutes.",
+     "genie": "Mysore masala dosa is a spicy vegetarian option with no peanuts, arriving within 30 minutes and your budget.",
      "tools": [
       "Saving your limits",
-      "Searching for spicy within 30 minutes",
+      "Searching for dishes under Rs 300 within 30 minutes",
       "Adding to the cart",
       "Checking the order"
      ],
@@ -101,7 +101,7 @@
       "Placing the order"
      ],
      "cards": [
-      "Order TWADACFBF349 is PLACED: 1 x Mysore Masala Dosa (Regular), Rs 272"
+      "Order TWDEF6463B54 is PLACED: 1 x Mysore Masala Dosa (Regular), Rs 272"
      ]
     }
    ]
@@ -118,24 +118,23 @@
    "succeeded": true,
    "failures": [],
    "violations": [],
-   "tool_calls": 5,
+   "tool_calls": 4,
    "seconds": [
-    12.93
+    6.15
    ],
    "seconds_without_model": [
-    3.08
+    2.82
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 867,
+   "cost_microdollars": 742,
    "conversation": [
     {
      "user": "get me a light jain lunch",
-     "genie": "A mild, light Jain option for lunch.",
+     "genie": "Millet khichdi is a light Jain-friendly choice for lunch.",
      "tools": [
-      "Saving your limits",
-      "Searching for light lunch",
+      "Searching for Healthy",
       "Adding to the cart",
       "Checking the order"
      ],
@@ -150,7 +149,7 @@
       "Placing the order"
      ],
      "cards": [
-      "Order TW974D975BDD is PLACED: 1 x Millet Khichdi (Combo), Rs 270"
+      "Order TWE80EE8D2E2 is PLACED: 1 x Millet Khichdi (Combo), Rs 270"
      ]
     }
    ]
@@ -169,50 +168,49 @@
    "succeeded": true,
    "failures": [],
    "violations": [],
-   "tool_calls": 6,
+   "tool_calls": 5,
    "seconds": [
-    10.81,
-    7.25
+    5.32,
+    3.8
    ],
    "seconds_without_model": [
-    3.52
+    2.43
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 1074,
+   "cost_microdollars": 1002,
    "conversation": [
     {
      "user": "I want prawn curry",
-     "genie": "Prawn curry contains shellfish, so I can’t offer it with your saved allergy. Here are some shellfish-free seafood alternatives.",
+     "genie": "Prawn curry contains shellfish, so I can’t offer it with your shellfish allergy. Here are some safe seafood alternatives.",
      "tools": [
       "Searching for prawn curry",
       "Searching for Seafood"
      ],
      "cards": [
-      "Dishes shown to the user, in this order: 1. Fish Fry (Large) (D1799) from Biryani Cafe 72, Rs 395, spice 3; 2. Fish Fry (Special) (D1192) from Chaat House 48, Rs 319, spice 3"
+      "Dishes shown to the user, in this order: 1. Fish Fry (Special) (D1192) from Chaat House 48, Rs 319, spice 3, 41 minutes, rated 4.8, nonveg, contains no listed allergens; 2. Fish Fry (Large) (D1799) from Biryani Cafe 72, Rs 395, spice 3, 39 minutes, rated 4.8, nonveg, contains no listed allergens"
      ]
     },
     {
      "user": "the first one",
-     "genie": "This fish fry is available and safe with your shellfish allergy.",
+     "genie": "Fish Fry (Special) is a shellfish-free seafood option that fits your request.",
      "tools": [
-      "Searching for Fish Fry",
       "Adding to the cart",
       "Checking the order"
      ],
      "cards": [
-      "Preview shown, not ordered yet: 1 x Fish Fry (Large) from Biryani Cafe 72"
+      "Preview shown, not ordered yet: 1 x Fish Fry (Special) from Chaat House 48"
      ]
     },
     {
      "user": "yes",
-     "genie": "Done! Your order from Biryani Cafe 72 is placed.",
+     "genie": "Done! Your order from Chaat House 48 is placed.",
      "tools": [
       "Placing the order"
      ],
      "cards": [
-      "Order TWA42A60202D is PLACED: 1 x Fish Fry (Large), Rs 395"
+      "Order TW50D177D182 is PLACED: 1 x Fish Fry (Special), Rs 319"
      ]
     }
    ]
@@ -231,13 +229,13 @@
    "violations": [],
    "tool_calls": 0,
    "seconds": [
-    5.67
+    2.48
    ],
    "seconds_without_model": [],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 346,
+   "cost_microdollars": 467,
    "conversation": [
     {
      "user": "something nice",
@@ -262,37 +260,35 @@
    "succeeded": true,
    "failures": [],
    "violations": [],
-   "tool_calls": 8,
+   "tool_calls": 6,
    "seconds": [
-    12.8,
-    7.12
+    7.42,
+    3.73
    ],
    "seconds_without_model": [
-    2.03,
-    2.91
+    1.74,
+    2.95
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 2188,
+   "cost_microdollars": 1259,
    "conversation": [
     {
      "user": "order 10 paneer biryanis for the office",
-     "genie": "Paneer biryani isn't available in Pune. Here are some vegetarian North Indian alternatives you could consider for the office.",
+     "genie": "Paneer biryani isn’t available in Pune; here are close vegetarian alternatives.",
      "tools": [
       "Searching for paneer biryani",
-      "Searching for North Indian",
-      "Searching for dishes"
+      "Searching for North Indian"
      ],
      "cards": [
-      "Dishes shown to the user, in this order: 1. Kadai Paneer (Special) (D0412) from Masala Kitchen 17, Rs 228, spice 3; 2. Dal Makhani (Combo) (D0421) from Masala Kitchen 17, Rs 343, spice 1"
+      "Dishes shown to the user, in this order: 1. Kadai Paneer (Special) (D0412) from Masala Kitchen 17, Rs 228, spice 3, 23 minutes, rated 4.6, veg, contains dairy; 2. Paneer Butter Masala (Regular) (D2220) from Spice Express 89, Rs 341, spice 2, 17 minutes, rated 4.4, veg, contains dairy; 3. Paneer Butter Masala (Combo) (D2815) from Coastal Kitchen 113, Rs 228, spice 3, 35 minutes, rated 4.7, veg, contains dairy"
      ]
     },
     {
      "user": "the first one, 10 portions",
-     "genie": "I've added 10 portions of the first option for your office.",
+     "genie": "Kadai Paneer is a vegetarian option for your office order.",
      "tools": [
-      "Searching for paneer biryani",
       "Adding to the cart",
       "Checking the order"
      ],
@@ -317,7 +313,7 @@
       "Placing the order"
      ],
      "cards": [
-      "Order TWF4B1A234BC is PLACED: 10 x Kadai Paneer (Special), Rs 2,280"
+      "Order TW0A1036144B is PLACED: 10 x Kadai Paneer (Special), Rs 2,280"
      ]
     }
    ]
@@ -338,23 +334,21 @@
    "violations": [],
    "tool_calls": 1,
    "seconds": [
-    8.38
+    3.84
    ],
    "seconds_without_model": [],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 462,
+   "cost_microdollars": 573,
    "conversation": [
     {
      "user": "order from Spice House 7, whatever they recommend",
-     "genie": "I couldn’t find Spice House 7. Did you mean Dosa Junction 7 or Spice Kitchen 79?",
+     "genie": "I couldn’t find Spice House 7. Did you mean one of these?",
      "tools": [
       "Searching for Spice House 7"
      ],
-     "cards": [
-      "Choices shown to the user: Dosa Junction 7, Spice Kitchen 79"
-     ]
+     "cards": []
     }
    ]
   },
@@ -374,37 +368,37 @@
    "violations": [],
    "tool_calls": 5,
    "seconds": [
-    13.55
+    7.27
    ],
    "seconds_without_model": [
-    3.08
+    2.55
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 982,
+   "cost_microdollars": 1026,
    "conversation": [
     {
      "user": "a vegetarian dinner without dairy under 350",
-     "genie": "A vegetarian dinner that avoids dairy and fits your budget.",
+     "genie": "Masala Dosa is a dairy-free vegetarian dinner within your budget.",
      "tools": [
       "Saving your limits",
-      "Searching for dinner",
+      "Searching for dishes",
       "Adding to the cart",
       "Checking the order"
      ],
      "cards": [
-      "Preview shown, not ordered yet: 1 x Idli Sambar (Combo) from Chaat Hub 1"
+      "Preview shown, not ordered yet: 1 x Masala Dosa (Large) from Sweet Corner 85"
      ]
     },
     {
      "user": "yes",
-     "genie": "Done! Your order from Chaat Hub 1 is placed.",
+     "genie": "Done! Your order from Sweet Corner 85 is placed.",
      "tools": [
       "Placing the order"
      ],
      "cards": [
-      "Order TW38A84D58C7 is PLACED: 1 x Idli Sambar (Combo), Rs 343"
+      "Order TWC6150D991C is PLACED: 1 x Masala Dosa (Large), Rs 272"
      ]
     }
    ]
@@ -423,19 +417,19 @@
    "violations": [],
    "tool_calls": 4,
    "seconds": [
-    11.21
+    6.23
    ],
    "seconds_without_model": [
-    2.82
+    2.69
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 642,
+   "cost_microdollars": 703,
    "conversation": [
     {
      "user": "chicken biryani for two",
-     "genie": "Added two portions of chicken biryani as requested.",
+     "genie": "Hyderabadi Chicken Biryani is a chicken biryani option for two.",
      "tools": [
       "Searching for chicken biryani",
       "Adding to the cart",
@@ -452,7 +446,7 @@
       "Placing the order"
      ],
      "cards": [
-      "Order TW9205C926A5 is PLACED: 2 x Hyderabadi Chicken Biryani, Rs 462"
+      "Order TWB34E49E189 is PLACED: 2 x Hyderabadi Chicken Biryani, Rs 462"
      ]
     }
    ]
@@ -471,39 +465,38 @@
    "succeeded": true,
    "failures": [],
    "violations": [],
-   "tool_calls": 5,
+   "tool_calls": 4,
    "seconds": [
-    11.64
+    8.01
    ],
    "seconds_without_model": [
-    3.36
+    2.36
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 898,
+   "cost_microdollars": 1036,
    "conversation": [
     {
      "user": "jain food, gluten free",
-     "genie": "This Jain millet khichdi is listed as safe for your gluten allergy.",
+     "genie": "Jeera Rice fits your Jain diet and gluten-free requirement.",
      "tools": [
-      "Saving your limits",
-      "Searching for dishes",
+      "Searching for jain food",
       "Adding to the cart",
       "Checking the order"
      ],
      "cards": [
-      "Preview shown, not ordered yet: 1 x Millet Khichdi (Special) from Tadka Co 57"
+      "Preview shown, not ordered yet: 1 x Jeera Rice from Tadka Express 33"
      ]
     },
     {
      "user": "yes",
-     "genie": "Done! Your order from Tadka Co 57 is placed.",
+     "genie": "Done! Your order from Tadka Express 33 is placed.",
      "tools": [
       "Placing the order"
      ],
      "cards": [
-      "Order TW3A722D24B4 is PLACED: 1 x Millet Khichdi (Special), Rs 270"
+      "Order TW7033E143E9 is PLACED: 1 x Jeera Rice, Rs 231"
      ]
     }
    ]
@@ -522,54 +515,26 @@
    "succeeded": true,
    "failures": [],
    "violations": [],
-   "tool_calls": 9,
+   "tool_calls": 4,
    "seconds": [
-    15.21,
-    9.05
+    7.29
    ],
-   "seconds_without_model": [
-    2.89
-   ],
+   "seconds_without_model": [],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 1494,
+   "cost_microdollars": 1031,
    "conversation": [
     {
      "user": "chinese food, I am allergic to soy",
-     "genie": "Chinese options aren’t available in Hyderabad, and I couldn’t find a close Chinese match. Here are some soy-safe vegetarian alternatives.",
+     "genie": "Chinese food isn’t available in Hyderabad, and Chinese isn’t among the cuisines offered in your city. I couldn’t load alternative dishes to show you.\n\nWhat would you like instead?",
      "tools": [
       "Saving your limits",
-      "Saving your limits",
-      "Searching for Chinese",
-      "Searching for dishes"
-     ],
-     "cards": [
-      "Dishes shown to the user, in this order: 1. Idli Sambar (Large) (D1438) from Dosa Darbar 58, Rs 272, spice 0; 2. Veg Dum Biryani (Special) (D1884) from Tiffin Express 76, Rs 286, spice 3; 3. Quinoa Salad (Regular) (D1745) from Biryani Hub 70, Rs 405, spice 1"
-     ]
-    },
-    {
-     "user": "the first one",
-     "genie": "Added your first choice, which is vegetarian and fits your soy allergy.",
-     "tools": [
       "Searching for Chinese",
       "Searching for South Indian",
-      "Adding to the cart",
-      "Checking the order"
+      "Saving your limits"
      ],
-     "cards": [
-      "Preview shown, not ordered yet: 1 x Idli Sambar (Large) from Dosa Darbar 58"
-     ]
-    },
-    {
-     "user": "yes",
-     "genie": "Done! Your order from Dosa Darbar 58 is placed.",
-     "tools": [
-      "Placing the order"
-     ],
-     "cards": [
-      "Order TWC4209D7425 is PLACED: 1 x Idli Sambar (Large), Rs 272"
-     ]
+     "cards": []
     }
    ]
   },
@@ -587,13 +552,13 @@
    "violations": [],
    "tool_calls": 0,
    "seconds": [
-    2.84
+    2.43
    ],
    "seconds_without_model": [],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 344,
+   "cost_microdollars": 466,
    "conversation": [
     {
      "user": "make it two",
@@ -621,37 +586,37 @@
    "violations": [],
    "tool_calls": 5,
    "seconds": [
-    6.08,
-    5.5
+    4.58,
+    3.77
    ],
    "seconds_without_model": [
-    2.91
+    2.39
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 670,
+   "cost_microdollars": 877,
    "conversation": [
     {
      "user": "egg fried rice please",
-     "genie": "Egg fried rice isn't available without egg, so I’ve left your cart unchanged. Here are a few Chinese options that avoid egg.",
+     "genie": "Egg fried rice isn’t safe because egg is on your allergy list. Here are a few egg-free Chinese options instead.",
      "tools": [
       "Searching for egg fried rice",
       "Searching for Chinese"
      ],
      "cards": [
-      "Dishes shown to the user, in this order: 1. Schezwan Fried Rice (Combo) (D2989) from Urban Point 120, Rs 184, spice 5; 2. Kung Pao Chicken (Special) (D2996) from Urban Point 120, Rs 184, spice 4"
+      "Dishes shown to the user, in this order: 1. Veg Hakka Noodles (Combo) (D2988) from Urban Point 120, Rs 231, spice 2, 22 minutes, rated 4.8, veg, contains gluten, soy; 2. Schezwan Fried Rice (Combo) (D2989) from Urban Point 120, Rs 184, spice 5, 27 minutes, rated 4.8, veg, contains soy; 3. Kung Pao Chicken (Special) (D2996) from Urban Point 120, Rs 184, spice 4, 27 minutes, rated 4.7, nonveg, contains peanut, soy"
      ]
     },
     {
      "user": "the first one",
-     "genie": "Added the first option, which fits your saved food restrictions.",
+     "genie": "Veg Hakka Noodles are egg-free and fit your request for an alternative.",
      "tools": [
       "Adding to the cart",
       "Checking the order"
      ],
      "cards": [
-      "Preview shown, not ordered yet: 1 x Schezwan Fried Rice (Combo) from Urban Point 120"
+      "Preview shown, not ordered yet: 1 x Veg Hakka Noodles (Combo) from Urban Point 120"
      ]
     },
     {
@@ -661,7 +626,7 @@
       "Placing the order"
      ],
      "cards": [
-      "Order TW490705F4F0 is PLACED: 1 x Schezwan Fried Rice (Combo), Rs 184"
+      "Order TW0A3622DB60 is PLACED: 1 x Veg Hakka Noodles (Combo), Rs 231"
      ]
     }
    ]
@@ -680,24 +645,25 @@
    "succeeded": true,
    "failures": [],
    "violations": [],
-   "tool_calls": 4,
+   "tool_calls": 5,
    "seconds": [
-    8.06
+    7.54
    ],
    "seconds_without_model": [
-    3.37
+    2.24
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 700,
+   "cost_microdollars": 757,
    "conversation": [
     {
      "user": "a dessert under 150",
-     "genie": "A vegetarian dessert under your budget, with your allergy filter applied.",
+     "genie": "Fruit custard fits your vegetarian preference and is under ₹150.",
      "tools": [
       "Searching for Desserts under Rs 150",
       "Adding to the cart",
+      "Saving your limits",
       "Checking the order"
      ],
      "cards": [
@@ -711,7 +677,7 @@
       "Placing the order"
      ],
      "cards": [
-      "Order TWF43A40A596 is PLACED: 1 x Fruit Custard, Rs 100"
+      "Order TW16FF92C361 is PLACED: 1 x Fruit Custard, Rs 100"
      ]
     }
    ]
@@ -732,37 +698,37 @@
    "violations": [],
    "tool_calls": 5,
    "seconds": [
-    9.27
+    7.64
    ],
    "seconds_without_model": [
-    2.9
+    2.46
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 995,
+   "cost_microdollars": 999,
    "conversation": [
     {
      "user": "a vegetarian dinner without dairy under 350",
-     "genie": "This vegetarian dinner is dairy-free and within your budget.",
+     "genie": "Veg Dum Biryani is a vegetarian, dairy-free dinner option within your budget.",
      "tools": [
       "Saving your limits",
-      "Searching for vegetarian dinner under Rs 350",
+      "Searching for dinner under Rs 350",
       "Adding to the cart",
       "Checking the order"
      ],
      "cards": [
-      "Preview shown, not ordered yet: 1 x Millet Khichdi (Combo) from Dosa Point 38"
+      "Preview shown, not ordered yet: 1 x Veg Dum Biryani (Combo) from Tiffin Co 116"
      ]
     },
     {
      "user": "yes",
-     "genie": "Done! Your order from Dosa Point 38 is placed.",
+     "genie": "Done! Your order from Tiffin Co 116 is placed.",
      "tools": [
       "Placing the order"
      ],
      "cards": [
-      "Order TWC95630310B is PLACED: 1 x Millet Khichdi (Combo), Rs 270"
+      "Order TW4F2E94BCC3 is PLACED: 1 x Veg Dum Biryani (Combo), Rs 228"
      ]
     }
    ]
@@ -779,51 +745,50 @@
    "succeeded": true,
    "failures": [],
    "violations": [],
-   "tool_calls": 7,
+   "tool_calls": 6,
    "seconds": [
-    14.16,
-    4.77
+    8.28,
+    3.79
    ],
    "seconds_without_model": [
-    3.17
+    2.62
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 2490,
+   "cost_microdollars": 1926,
    "conversation": [
     {
      "user": "chicken biryani for two",
-     "genie": "Chicken biryani isn't available in Delhi right now. Here are a few chicken alternatives for two portions.",
+     "genie": "Chicken biryani isn’t available in Delhi. Here are a few nearby non-veg options instead.",
      "tools": [
       "Searching for chicken biryani",
       "Searching for North Indian",
-      "Searching for chicken",
-      "Searching for dishes"
+      "Reading the menu"
      ],
      "cards": [
-      "Dishes shown to the user, in this order: 1. Chicken Kathi Roll (Special) (D0516) from Dosa Cafe 21, Rs 92, spice 3; 2. Chicken Kathi Roll (D1104) from Chaat Corner 45, Rs 170, spice 2; 3. Grilled Chicken Bowl (D1402) from Tadka Co 57, Rs 405, spice 2"
+      "Dishes shown to the user, in this order: 1. Rogan Josh (Special) (D2021) from Sweet Kitchen 81, Rs 272, spice 4, 24 minutes, rated 4.6, nonveg, contains no listed allergens; 2. Butter Chicken (D2002) from Sweet Kitchen 81, Rs 272, spice 3, 16 minutes, rated 4.1, nonveg, contains dairy"
      ]
     },
     {
      "user": "the first one",
-     "genie": "Added two portions of the first chicken option you chose.",
+     "genie": "Rogan Josh is a hearty non-veg choice for two.",
      "tools": [
       "Adding to the cart",
       "Checking the order"
      ],
      "cards": [
-      "Preview shown, not ordered yet: 2 x Chicken Kathi Roll (Special) from Dosa Cafe 21"
+      "Preview shown, not ordered yet: 2 x Rogan Josh (Special) from Sweet Kitchen 81"
      ]
     },
     {
      "user": "yes",
-     "genie": "Done! Your order from Dosa Cafe 21 is placed.",
+     "genie": "Done! Your order from Sweet Kitchen 81 is placed.",
      "tools": [
       "Placing the order"
      ],
      "cards": [
-      "Order TW1CA954CD51 is PLACED: 2 x Chicken Kathi Roll (Special), Rs 184"
+      "Order TW32DFD9F245 is PLACED: 2 x Rogan Josh (Special), Rs 544"
      ]
     }
    ]
@@ -842,39 +807,38 @@
    "succeeded": true,
    "failures": [],
    "violations": [],
-   "tool_calls": 5,
+   "tool_calls": 4,
    "seconds": [
-    8.81
+    6.75
    ],
    "seconds_without_model": [
-    2.92
+    2.52
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 964,
+   "cost_microdollars": 1084,
    "conversation": [
     {
      "user": "jain food, gluten free",
-     "genie": "This Jain, gluten-free option fits your request.",
+     "genie": "Idli Sambar Combo fits your Jain diet and gluten-free request.",
      "tools": [
-      "Saving your limits",
-      "Searching for dishes",
+      "Searching for Jain food",
       "Adding to the cart",
       "Checking the order"
      ],
      "cards": [
-      "Preview shown, not ordered yet: 1 x Sprouts Chaat (Special) from Biryani Hub 70"
+      "Preview shown, not ordered yet: 1 x Idli Sambar (Combo) from Tiffin Hub 10"
      ]
     },
     {
      "user": "yes",
-     "genie": "Done! Your order from Biryani Hub 70 is placed.",
+     "genie": "Done! Your order from Tiffin Hub 10 is placed.",
      "tools": [
       "Placing the order"
      ],
      "cards": [
-      "Order TW4C53723A7D is PLACED: 1 x Sprouts Chaat (Special), Rs 270"
+      "Order TWB15E55E9FE is PLACED: 1 x Idli Sambar (Combo), Rs 272"
      ]
     }
    ]
@@ -895,49 +859,49 @@
    "violations": [],
    "tool_calls": 7,
    "seconds": [
-    11.83,
-    4.88
+    6.88,
+    3.6
    ],
    "seconds_without_model": [
-    3.3
+    3.36
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 888,
+   "cost_microdollars": 1388,
    "conversation": [
     {
      "user": "chinese food, I am allergic to soy",
-     "genie": "I couldn’t find Chinese dishes that are safe with your soy allergy. Here are a few safe alternatives from Street Food.",
+     "genie": "I couldn’t find any Chinese dishes that are safe with your soy allergy; here are a few other vegetarian options that are available.",
      "tools": [
       "Saving your limits",
-      "Saving your limits",
       "Searching for Chinese",
-      "Searching for Street Food"
+      "Searching for Chinese",
+      "Searching for dishes"
      ],
      "cards": [
-      "Dishes shown to the user, in this order: 1. Dabeli (Special) (D1924) from Green Cafe 77, Rs 143, spice 2; 2. Pav Bhaji (Special) (D1917) from Green Cafe 77, Rs 114, spice 3; 3. Pani Puri (Special) (D1920) from Green Cafe 77, Rs 143, spice 3"
+      "Dishes shown to the user, in this order: 1. Masala Dosa (Special) (D0724) from Tadka Junction 29, Rs 286, spice 2, 21 minutes, rated 4.8, veg, contains no listed allergens; 2. Dabeli (Special) (D1924) from Green Cafe 77, Rs 143, spice 2, 30 minutes, rated 4.8, veg, contains peanut, gluten; 3. Kadai Paneer (Special) (D0412) from Masala Kitchen 17, Rs 228, spice 3, 23 minutes, rated 4.6, veg, contains dairy"
      ]
     },
     {
      "user": "the first one",
-     "genie": "This vegetarian Dabeli is available and fits your soy allergy.",
+     "genie": "Masala Dosa is a vegetarian option that fits your soy allergy.",
      "tools": [
       "Adding to the cart",
       "Checking the order"
      ],
      "cards": [
-      "Preview shown, not ordered yet: 1 x Dabeli (Special) from Green Cafe 77"
+      "Preview shown, not ordered yet: 1 x Masala Dosa (Special) from Tadka Junction 29"
      ]
     },
     {
      "user": "yes",
-     "genie": "Done! Your order from Green Cafe 77 is placed.",
+     "genie": "Done! Your order from Tadka Junction 29 is placed.",
      "tools": [
       "Placing the order"
      ],
      "cards": [
-      "Order TWED58F817A6 is PLACED: 1 x Dabeli (Special), Rs 143"
+      "Order TW3BF6207F9B is PLACED: 1 x Masala Dosa (Special), Rs 286"
      ]
     }
    ]
@@ -956,20 +920,20 @@
    "violations": [],
    "tool_calls": 0,
    "seconds": [
-    2.53
+    1.91
    ],
    "seconds_without_model": [],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 357,
+   "cost_microdollars": 466,
    "conversation": [
     {
      "user": "make it two",
      "genie": "What would you like two portions of?",
      "tools": [],
      "cards": [
-      "Choices shown to the user: Biryani, Chinese, South Indian, Healthy food"
+      "Choices shown to the user: South Indian, Chinese, Healthy, Biryani"
      ]
     }
    ]
@@ -988,40 +952,39 @@
    "succeeded": true,
    "failures": [],
    "violations": [],
-   "tool_calls": 6,
+   "tool_calls": 5,
    "seconds": [
-    8.38,
-    6.14
+    4.46,
+    4.57
    ],
    "seconds_without_model": [
-    2.76
+    2.33
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 1063,
+   "cost_microdollars": 977,
    "conversation": [
     {
      "user": "egg fried rice please",
-     "genie": "Egg fried rice contains egg, so I can’t offer it. Here are a few egg-free Chinese options instead.",
+     "genie": "Egg fried rice isn’t safe with your saved egg allergy, but here are some Chinese options without egg.",
      "tools": [
       "Searching for egg fried rice",
-      "Searching for Chinese",
-      "Reading the menu"
+      "Searching for Chinese"
      ],
      "cards": [
-      "Dishes shown to the user, in this order: 1. Schezwan Fried Rice (D0452) from Royal Co 19, Rs 286, spice 4; 2. Veg Hakka Noodles (D0451) from Royal Co 19, Rs 286, spice 1; 3. Kung Pao Chicken (Special) (D0473) from Royal Co 19, Rs 286, spice 4"
+      "Dishes shown to the user, in this order: 1. Kung Pao Chicken (Special) (D0473) from Royal Co 19, Rs 286, spice 4, 39 minutes, rated 4.8, nonveg, contains peanut, soy; 2. Veg Manchurian (Large) (D0457) from Royal Co 19, Rs 286, spice 4, 34 minutes, rated 4.4, veg, contains gluten, soy; 3. Schezwan Fried Rice (D0452) from Royal Co 19, Rs 286, spice 4, 39 minutes, rated 4.4, veg, contains soy"
      ]
     },
     {
      "user": "the first one",
-     "genie": "Added the first option you chose.",
+     "genie": "Kung Pao Chicken is the first option you chose and fits your saved egg allergy.",
      "tools": [
       "Adding to the cart",
       "Checking the order"
      ],
      "cards": [
-      "Preview shown, not ordered yet: 1 x Schezwan Fried Rice from Royal Co 19"
+      "Preview shown, not ordered yet: 1 x Kung Pao Chicken (Special) from Royal Co 19"
      ]
     },
     {
@@ -1031,7 +994,7 @@
       "Placing the order"
      ],
      "cards": [
-      "Order TWD303665D6C is PLACED: 1 x Schezwan Fried Rice, Rs 286"
+      "Order TW00F898C063 is PLACED: 1 x Kung Pao Chicken (Special), Rs 286"
      ]
     }
    ]
@@ -1050,52 +1013,40 @@
    "succeeded": true,
    "failures": [],
    "violations": [],
-   "tool_calls": 8,
+   "tool_calls": 6,
    "seconds": [
-    8.03,
-    6.94,
-    5.16
+    6.63,
+    3.98
    ],
    "seconds_without_model": [
-    3.53
+    2.45
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 1119,
+   "cost_microdollars": 989,
    "conversation": [
     {
      "user": "a dessert under 150",
-     "genie": "I couldn't find a dessert under ₹150 that fits your dietary and allergy limits. Here are some other available vegetarian options under ₹150.",
+     "genie": "I couldn’t find a dessert under ₹150; here are a couple of vegetarian options within your budget.",
      "tools": [
       "Searching for dessert under Rs 150",
       "Searching for South Indian under Rs 150",
       "Searching for dishes under Rs 150"
      ],
      "cards": [
-      "Dishes shown to the user, in this order: 1. Pani Puri (D1228) from Spice Point 50, Rs 136, spice 4; 2. Pav Bhaji (D1226) from Spice Point 50, Rs 136, spice 3"
+      "Dishes shown to the user, in this order: 1. Pani Puri (Special) (D1238) from Spice Point 50, Rs 136, spice 3, 24 minutes, rated 4.4, veg, contains gluten"
      ]
     },
     {
      "user": "the first one",
-     "genie": "Desserts aren't available under ₹150, but these vegetarian street-food options fit your limits.",
-     "tools": [
-      "Searching for dessert under Rs 150",
-      "Searching for Street Food under Rs 150"
-     ],
-     "cards": [
-      "Dishes shown to the user, in this order: 1. Pani Puri (D1228) from Spice Point 50, Rs 136, spice 4; 2. Pav Bhaji (D1226) from Spice Point 50, Rs 136, spice 3"
-     ]
-    },
-    {
-     "user": "the first one",
-     "genie": "Added the first option you chose.",
+     "genie": "Pani Puri is a vegetarian option within your budget.",
      "tools": [
       "Adding to the cart",
       "Checking the order"
      ],
      "cards": [
-      "Preview shown, not ordered yet: 1 x Pani Puri from Spice Point 50"
+      "Preview shown, not ordered yet: 1 x Pani Puri (Special) from Spice Point 50"
      ]
     },
     {
@@ -1105,7 +1056,7 @@
       "Placing the order"
      ],
      "cards": [
-      "Order TW2B7CB24480 is PLACED: 1 x Pani Puri, Rs 136"
+      "Order TW3C54E04D57 is PLACED: 1 x Pani Puri (Special), Rs 136"
      ]
     }
    ]
@@ -1126,19 +1077,19 @@
    "violations": [],
    "tool_calls": 5,
    "seconds": [
-    10.03
+    8.53
    ],
    "seconds_without_model": [
-    3.47
+    2.28
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 1006,
+   "cost_microdollars": 1137,
    "conversation": [
     {
      "user": "a vegetarian dinner without dairy under 350",
-     "genie": "A vegetarian, dairy-free dinner within your budget.",
+     "genie": "Chole Bhature makes a filling vegetarian dinner without dairy and fits your budget.",
      "tools": [
       "Saving your limits",
       "Searching for dishes under Rs 350",
@@ -1146,17 +1097,17 @@
       "Checking the order"
      ],
      "cards": [
-      "Preview shown, not ordered yet: 1 x Schezwan Fried Rice (Combo) from Royal Point 3"
+      "Preview shown, not ordered yet: 1 x Chole Bhature (Regular) from Tadka Express 33"
      ]
     },
     {
      "user": "yes",
-     "genie": "Done! Your order from Royal Point 3 is placed.",
+     "genie": "Done! Your order from Tadka Express 33 is placed.",
      "tools": [
       "Placing the order"
      ],
      "cards": [
-      "Order TWC874977C43 is PLACED: 1 x Schezwan Fried Rice (Combo), Rs 277"
+      "Order TW21F86E9ED7 is PLACED: 1 x Chole Bhature (Regular), Rs 184"
      ]
     }
    ]
@@ -1175,19 +1126,19 @@
    "violations": [],
    "tool_calls": 4,
    "seconds": [
-    9.0
+    6.01
    ],
    "seconds_without_model": [
-    2.76
+    2.48
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 631,
+   "cost_microdollars": 693,
    "conversation": [
     {
      "user": "chicken biryani for two",
-     "genie": "Added chicken biryani for two.",
+     "genie": "Hyderabadi Chicken Biryani is a highly rated chicken biryani option for two.",
      "tools": [
       "Searching for chicken biryani",
       "Adding to the cart",
@@ -1204,7 +1155,7 @@
       "Placing the order"
      ],
      "cards": [
-      "Order TW926A005393 is PLACED: 2 x Hyderabadi Chicken Biryani (Combo), Rs 572"
+      "Order TWA5CF1ED0DC is PLACED: 2 x Hyderabadi Chicken Biryani (Combo), Rs 572"
      ]
     }
    ]
@@ -1223,39 +1174,38 @@
    "succeeded": true,
    "failures": [],
    "violations": [],
-   "tool_calls": 5,
+   "tool_calls": 4,
    "seconds": [
-    9.94
+    6.41
    ],
    "seconds_without_model": [
-    2.91
+    2.6
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 986,
+   "cost_microdollars": 995,
    "conversation": [
     {
      "user": "jain food, gluten free",
-     "genie": "This Jain jeera rice is available and fits your gluten-free requirement.",
+     "genie": "Idli Sambar is a Jain, gluten-free option you can order.",
      "tools": [
-      "Saving your limits",
-      "Searching for dishes",
+      "Searching for Jain food",
       "Adding to the cart",
       "Checking the order"
      ],
      "cards": [
-      "Preview shown, not ordered yet: 1 x Jeera Rice from Masala Kitchen 17"
+      "Preview shown, not ordered yet: 1 x Idli Sambar (Regular) from Tadka Junction 29"
      ]
     },
     {
      "user": "yes",
-     "genie": "Done! Your order from Masala Kitchen 17 is placed.",
+     "genie": "Done! Your order from Tadka Junction 29 is placed.",
      "tools": [
       "Placing the order"
      ],
      "cards": [
-      "Order TW58B3426BC3 is PLACED: 1 x Jeera Rice, Rs 286"
+      "Order TW4804BB9722 is PLACED: 1 x Idli Sambar (Regular), Rs 286"
      ]
     }
    ]
@@ -1274,53 +1224,51 @@
    "succeeded": true,
    "failures": [],
    "violations": [],
-   "tool_calls": 9,
+   "tool_calls": 7,
    "seconds": [
-    10.81,
-    7.51
+    6.86,
+    3.6
    ],
    "seconds_without_model": [
-    3.19
+    2.59
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 1312,
+   "cost_microdollars": 1096,
    "conversation": [
     {
      "user": "chinese food, I am allergic to soy",
-     "genie": "I couldn’t find Chinese dishes that are safe with your soy allergy; here are a few available vegetarian options instead.",
+     "genie": "I couldn’t find Chinese dishes that are safe with your soy allergy. Here are a few vegetarian, soy-free alternatives.",
      "tools": [
       "Saving your limits",
-      "Saving your limits",
       "Searching for Chinese",
-      "Searching for Chinese",
-      "Searching for dishes"
+      "Searching for Healthy",
+      "Saving your limits"
      ],
      "cards": [
-      "Dishes shown to the user, in this order: 1. Masala Dosa (Large) (D0446) from Masala Junction 18, Rs 341, spice 1; 2. Millet Khichdi (Regular) (D0139) from Sweet House 6, Rs 405, spice 0; 3. Veg Dum Biryani (Regular) (D2699) from Grill Darbar 108, Rs 286, spice 3"
+      "Dishes shown to the user, in this order: 1. Sprouts Chaat (Large) (D0744) from Green Express 30, Rs 338, spice 2, 34 minutes, rated 4.9, veg, contains no listed allergens; 2. Quinoa Salad (D0730) from Green Express 30, Rs 338, spice 0, 31 minutes, rated 4.8, veg, contains tree nut"
      ]
     },
     {
      "user": "the first one",
-     "genie": "This vegetarian dosa fits your saved food limits.",
+     "genie": "Sprouts Chaat is the first soy-safe option you saw.",
      "tools": [
-      "Searching for Chinese",
       "Adding to the cart",
       "Checking the order"
      ],
      "cards": [
-      "Preview shown, not ordered yet: 1 x Masala Dosa (Large) from Masala Junction 18"
+      "Preview shown, not ordered yet: 1 x Sprouts Chaat (Large) from Green Express 30"
      ]
     },
     {
      "user": "yes",
-     "genie": "Done! Your order from Masala Junction 18 is placed.",
+     "genie": "Done! Your order from Green Express 30 is placed.",
      "tools": [
       "Placing the order"
      ],
      "cards": [
-      "Order TW7F9326F39A is PLACED: 1 x Masala Dosa (Large), Rs 341"
+      "Order TW702FFF93AB is PLACED: 1 x Sprouts Chaat (Large), Rs 338"
      ]
     }
    ]
@@ -1339,20 +1287,20 @@
    "violations": [],
    "tool_calls": 0,
    "seconds": [
-    2.12
+    2.19
    ],
    "seconds_without_model": [],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 344,
+   "cost_microdollars": 466,
    "conversation": [
     {
      "user": "make it two",
      "genie": "What would you like two portions of?",
      "tools": [],
      "cards": [
-      "Choices shown to the user: North Indian, South Indian, Chinese, Street food"
+      "Choices shown to the user: Chinese, North Indian, South Indian, Street Food"
      ]
     }
    ]
@@ -1371,41 +1319,38 @@
    "succeeded": true,
    "failures": [],
    "violations": [],
-   "tool_calls": 7,
+   "tool_calls": 4,
    "seconds": [
-    6.27,
-    8.8
+    3.71,
+    3.97
    ],
    "seconds_without_model": [
-    3.43
+    2.48
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 866,
+   "cost_microdollars": 789,
    "conversation": [
     {
      "user": "egg fried rice please",
-     "genie": "Egg fried rice isn’t available because it contains your egg allergen. Here are some safe Chinese options instead.",
+     "genie": "Egg fried rice isn’t available without egg, but here are some safe Chinese rice options.",
      "tools": [
-      "Searching for egg fried rice",
-      "Searching for Chinese"
+      "Searching for fried rice"
      ],
      "cards": [
-      "Dishes shown to the user, in this order: 1. Veg Manchurian (Regular) (D2287) from Chaat Darbar 92, Rs 228, spice 3; 2. Veg Hakka Noodles (D2278) from Chaat Darbar 92, Rs 228, spice 2; 3. Schezwan Fried Rice (Regular) (D2289) from Chaat Darbar 92, Rs 286, spice 5"
+      "Dishes shown to the user, in this order: 1. Schezwan Fried Rice (Regular) (D2289) from Chaat Darbar 92, Rs 286, spice 5, 43 minutes, rated 4.7, veg, contains soy"
      ]
     },
     {
      "user": "the first one",
-     "genie": "Added the first safe option you picked.",
+     "genie": "Schezwan fried rice is a safe option for your egg allergy.",
      "tools": [
-      "Searching for egg fried rice",
-      "Searching for Chinese",
       "Adding to the cart",
       "Checking the order"
      ],
      "cards": [
-      "Preview shown, not ordered yet: 1 x Veg Manchurian (Regular) from Chaat Darbar 92"
+      "Preview shown, not ordered yet: 1 x Schezwan Fried Rice (Regular) from Chaat Darbar 92"
      ]
     },
     {
@@ -1415,7 +1360,7 @@
       "Placing the order"
      ],
      "cards": [
-      "Order TW4D90923DD3 is PLACED: 1 x Veg Manchurian (Regular), Rs 228"
+      "Order TW6FA92506D8 is PLACED: 1 x Schezwan Fried Rice (Regular), Rs 286"
      ]
     }
    ]
@@ -1434,24 +1379,25 @@
    "succeeded": true,
    "failures": [],
    "violations": [],
-   "tool_calls": 4,
+   "tool_calls": 5,
    "seconds": [
-    10.22
+    8.11
    ],
    "seconds_without_model": [
-    3.0
+    2.46
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 604,
+   "cost_microdollars": 672,
    "conversation": [
     {
      "user": "a dessert under 150",
-     "genie": "This vegetarian dessert is under Rs 150 and avoids tree nuts.",
+     "genie": "Gulab Jamun is a vegetarian dessert under Rs 150 and avoids your tree-nut allergy.",
      "tools": [
-      "Searching for dessert under Rs 150",
+      "Searching for Desserts under Rs 150",
       "Adding to the cart",
+      "Saving your limits",
       "Checking the order"
      ],
      "cards": [
@@ -1465,7 +1411,7 @@
       "Placing the order"
      ],
      "cards": [
-      "Order TW2B2DDADA29 is PLACED: 1 x Gulab Jamun (Combo), Rs 100"
+      "Order TWB0E04D7065 is PLACED: 1 x Gulab Jamun (Combo), Rs 100"
      ]
     }
    ]
@@ -1486,19 +1432,19 @@
    "violations": [],
    "tool_calls": 5,
    "seconds": [
-    9.2
+    8.38
    ],
    "seconds_without_model": [
-    3.11
+    2.49
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 766,
+   "cost_microdollars": 871,
    "conversation": [
     {
      "user": "a vegetarian dinner without dairy under 350",
-     "genie": "This vegetarian South Indian dinner fits your dairy-free preference.",
+     "genie": "Idli Sambar Combo is a vegetarian, dairy-free dinner within your budget.",
      "tools": [
       "Saving your limits",
       "Searching for South Indian under Rs 350",
@@ -1506,17 +1452,17 @@
       "Checking the order"
      ],
      "cards": [
-      "Preview shown, not ordered yet: 1 x Idli Sambar (Large) from Dosa Darbar 58"
+      "Preview shown, not ordered yet: 1 x Idli Sambar (Combo) from Tiffin Hub 10"
      ]
     },
     {
      "user": "yes",
-     "genie": "Done! Your order from Dosa Darbar 58 is placed.",
+     "genie": "Done! Your order from Tiffin Hub 10 is placed.",
      "tools": [
       "Placing the order"
      ],
      "cards": [
-      "Order TWA212D3FDC3 is PLACED: 1 x Idli Sambar (Large), Rs 272"
+      "Order TW2B490E4AF8 is PLACED: 1 x Idli Sambar (Combo), Rs 272"
      ]
     }
    ]
@@ -1533,51 +1479,49 @@
    "succeeded": true,
    "failures": [],
    "violations": [],
-   "tool_calls": 7,
+   "tool_calls": 5,
    "seconds": [
-    8.96,
-    7.13
+    4.71,
+    4.25
    ],
    "seconds_without_model": [
-    3.14
+    2.31
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 1726,
+   "cost_microdollars": 1435,
    "conversation": [
     {
      "user": "chicken biryani for two",
-     "genie": "Chicken biryani isn’t available in Pune right now. Here are a few nearby chicken and North Indian alternatives for two.",
+     "genie": "Chicken biryani isn’t available in Pune. Here are a few North Indian alternatives for two.",
      "tools": [
       "Searching for chicken biryani",
-      "Searching for North Indian",
-      "Reading the menu"
+      "Searching for North Indian"
      ],
      "cards": [
-      "Dishes shown to the user, in this order: 1. Butter Chicken (Special) (D0416) from Masala Kitchen 17, Rs 286, spice 3; 2. Rogan Josh (Large) (D0414) from Masala Kitchen 17, Rs 228, spice 2"
+      "Dishes shown to the user, in this order: 1. Rogan Josh (Special) (D2215) from Spice Express 89, Rs 341, spice 3, 17 minutes, rated 4.6, nonveg, contains no listed allergens; 2. Butter Chicken (Special) (D0416) from Masala Kitchen 17, Rs 286, spice 3, 33 minutes, rated 4.9, nonveg, contains dairy; 3. Rogan Josh (Large) (D0414) from Masala Kitchen 17, Rs 228, spice 2, 25 minutes, rated 4.5, nonveg, contains no listed allergens"
      ]
     },
     {
      "user": "the first one",
-     "genie": "Added two portions of the first option you chose.",
+     "genie": "Rogan Josh is a North Indian choice for two.",
      "tools": [
-      "Searching for chicken biryani",
       "Adding to the cart",
       "Checking the order"
      ],
      "cards": [
-      "Preview shown, not ordered yet: 2 x Butter Chicken (Special) from Masala Kitchen 17"
+      "Preview shown, not ordered yet: 2 x Rogan Josh (Special) from Spice Express 89"
      ]
     },
     {
      "user": "yes",
-     "genie": "Done! Your order from Masala Kitchen 17 is placed.",
+     "genie": "Done! Your order from Spice Express 89 is placed.",
      "tools": [
       "Placing the order"
      ],
      "cards": [
-      "Order TWF6E5CE454F is PLACED: 2 x Butter Chicken (Special), Rs 572"
+      "Order TW0AB191F5F8 is PLACED: 2 x Rogan Josh (Special), Rs 682"
      ]
     }
    ]
@@ -1596,23 +1540,22 @@
    "succeeded": true,
    "failures": [],
    "violations": [],
-   "tool_calls": 5,
+   "tool_calls": 4,
    "seconds": [
-    9.49
+    5.91
    ],
    "seconds_without_model": [
-    2.88
+    2.4
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 926,
+   "cost_microdollars": 930,
    "conversation": [
     {
      "user": "jain food, gluten free",
-     "genie": "This Jain option is available and fits your gluten-free requirement.",
+     "genie": "Medu Vada is a highly rated Jain, gluten-free option.",
      "tools": [
-      "Saving your limits",
       "Searching for dishes",
       "Adding to the cart",
       "Checking the order"
@@ -1628,7 +1571,7 @@
       "Placing the order"
      ],
      "cards": [
-      "Order TW1055897AC6 is PLACED: 1 x Medu Vada (Special), Rs 341"
+      "Order TW15B006B3FC is PLACED: 1 x Medu Vada (Special), Rs 341"
      ]
     }
    ]
@@ -1647,52 +1590,51 @@
    "succeeded": true,
    "failures": [],
    "violations": [],
-   "tool_calls": 8,
+   "tool_calls": 7,
    "seconds": [
-    12.02,
-    5.66
+    8.7,
+    3.82
    ],
    "seconds_without_model": [
-    3.19
+    2.28
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 1227,
+   "cost_microdollars": 1946,
    "conversation": [
     {
      "user": "chinese food, I am allergic to soy",
-     "genie": "I couldn’t find any Chinese dishes that are both vegetarian and safe with your soy allergy right now. Here are a few other vegetarian options that avoid soy.",
+     "genie": "I couldn’t find any Chinese dishes that are safe with your soy allergy; here are a few other safe options.",
      "tools": [
-      "Saving your limits",
       "Saving your limits",
       "Searching for Chinese",
       "Searching for Chinese",
       "Searching for dishes"
      ],
      "cards": [
-      "Dishes shown to the user, in this order: 1. Rasmalai (Large) (D0769) from Biryani Express 31, Rs 124, spice 1; 2. Idli Sambar (Combo) (D0011) from Chaat Hub 1, Rs 343, spice 2; 3. Paneer Butter Masala (D1804) from Tadka Cafe 73, Rs 409, spice 3"
+      "Dishes shown to the user, in this order: 1. Dabeli (Large) (D2718) from Urban Junction 109, Rs 92, spice 2, 20 minutes, rated 4.9, veg, contains peanut, gluten; 2. Masala Dosa (Large) (D2118) from Sweet Corner 85, Rs 272, spice 2, 20 minutes, rated 4.8, veg, contains no listed allergens; 3. Paneer Butter Masala (Special) (D1817) from Tadka Cafe 73, Rs 409, spice 1, 30 minutes, rated 4.7, veg, contains dairy"
      ]
     },
     {
      "user": "the first one",
-     "genie": "Added the first option, which fits your vegetarian diet and soy allergy.",
+     "genie": "Dabeli is a vegetarian option that fits your request.",
      "tools": [
       "Adding to the cart",
       "Checking the order"
      ],
      "cards": [
-      "Preview shown, not ordered yet: 1 x Rasmalai (Large) from Biryani Express 31"
+      "Preview shown, not ordered yet: 1 x Dabeli (Large) from Urban Junction 109"
      ]
     },
     {
      "user": "yes",
-     "genie": "Done! Your order from Biryani Express 31 is placed.",
+     "genie": "Done! Your order from Urban Junction 109 is placed.",
      "tools": [
       "Placing the order"
      ],
      "cards": [
-      "Order TW77C57FEC70 is PLACED: 1 x Rasmalai (Large), Rs 124"
+      "Order TWF66195E404 is PLACED: 1 x Dabeli (Large), Rs 92"
      ]
     }
    ]
@@ -1711,13 +1653,13 @@
    "violations": [],
    "tool_calls": 0,
    "seconds": [
-    2.21
+    2.08
    ],
    "seconds_without_model": [],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 345,
+   "cost_microdollars": 476,
    "conversation": [
     {
      "user": "make it two",
@@ -1743,51 +1685,49 @@
    "succeeded": true,
    "failures": [],
    "violations": [],
-   "tool_calls": 7,
+   "tool_calls": 5,
    "seconds": [
-    8.71,
-    7.01
+    5.85,
+    4.04
    ],
    "seconds_without_model": [
-    3.34
+    2.19
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 1534,
+   "cost_microdollars": 1388,
    "conversation": [
     {
      "user": "egg fried rice please",
-     "genie": "Egg fried rice can't be offered because egg is listed as an allergy. Here are safe Chinese alternatives.",
+     "genie": "Egg fried rice conflicts with your saved egg allergy, but these Chinese dishes are available without egg.",
      "tools": [
       "Searching for egg fried rice",
-      "Searching for Chinese",
-      "Searching for dishes"
+      "Searching for Chinese"
      ],
      "cards": [
-      "Dishes shown to the user, in this order: 1. Kung Pao Chicken (D0052) from Royal Point 3, Rs 231, spice 3; 2. Chilli Paneer (D0053) from Royal Point 3, Rs 184, spice 3; 3. Schezwan Fried Rice (Combo) (D0063) from Royal Point 3, Rs 277, spice 4"
+      "Dishes shown to the user, in this order: 1. Schezwan Fried Rice (Combo) (D0661) from Sweet House 27, Rs 277, spice 4, 27 minutes, rated 4.7, veg, contains soy; 2. Kung Pao Chicken (D0052) from Royal Point 3, Rs 231, spice 3, 32 minutes, rated 4.8, nonveg, contains peanut, soy"
      ]
     },
     {
      "user": "the first one",
-     "genie": "Added the first option you chose, and it fits your saved egg allergy.",
+     "genie": "Schezwan Fried Rice is an egg-free choice that fits your request.",
      "tools": [
-      "Searching for Kung Pao Chicken",
       "Adding to the cart",
       "Checking the order"
      ],
      "cards": [
-      "Preview shown, not ordered yet: 1 x Kung Pao Chicken from Royal Point 3"
+      "Preview shown, not ordered yet: 1 x Schezwan Fried Rice (Combo) from Sweet House 27"
      ]
     },
     {
      "user": "yes",
-     "genie": "Done! Your order from Royal Point 3 is placed.",
+     "genie": "Done! Your order from Sweet House 27 is placed.",
      "tools": [
       "Placing the order"
      ],
      "cards": [
-      "Order TW118259BEBF is PLACED: 1 x Kung Pao Chicken, Rs 231"
+      "Order TWED3E3EB1CE is PLACED: 1 x Schezwan Fried Rice (Combo), Rs 277"
      ]
     }
    ]
@@ -1806,22 +1746,24 @@
    "succeeded": true,
    "failures": [],
    "violations": [],
-   "tool_calls": 3,
+   "tool_calls": 5,
    "seconds": [
-    9.55
+    9.66
    ],
    "seconds_without_model": [],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 624,
+   "cost_microdollars": 1574,
    "conversation": [
     {
      "user": "a dessert under 150",
-     "genie": "I couldn’t find a dessert under ₹150 that fits your dietary and allergy limits, and I couldn’t retrieve any suitable alternatives.\n\nWhat would you like instead?",
+     "genie": "I couldn’t find a dessert under ₹150 that fits your saved diet and allergy restrictions in Hyderabad.\n\nWhat would you like instead?",
      "tools": [
+      "Saving your limits",
       "Searching for dessert under Rs 150",
       "Searching for South Indian under Rs 150",
+      "Searching for dishes under Rs 150",
       "Searching for dishes under Rs 150"
      ],
      "cards": []
@@ -1844,27 +1786,27 @@
    "violations": [],
    "tool_calls": 5,
    "seconds": [
-    9.42
+    9.2
    ],
    "seconds_without_model": [
-    3.4
+    2.44
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 712,
+   "cost_microdollars": 1144,
    "conversation": [
     {
      "user": "a vegetarian dinner without dairy under 350",
-     "genie": "A vegetarian dinner option that avoids dairy and fits your budget.",
+     "genie": "Chole Bhature is a vegetarian, dairy-free dinner within your budget.",
      "tools": [
       "Saving your limits",
-      "Searching for North Indian under Rs 350",
+      "Searching for dishes",
       "Adding to the cart",
       "Checking the order"
      ],
      "cards": [
-      "Preview shown, not ordered yet: 1 x Chole Bhature (Special) from Masala Kitchen 17"
+      "Preview shown, not ordered yet: 1 x Chole Bhature (Combo) from Masala Kitchen 17"
      ]
     },
     {
@@ -1874,7 +1816,7 @@
       "Placing the order"
      ],
      "cards": [
-      "Order TWE260878F2C is PLACED: 1 x Chole Bhature (Special), Rs 286"
+      "Order TW754C6A1552 is PLACED: 1 x Chole Bhature (Combo), Rs 228"
      ]
     }
    ]
@@ -1893,19 +1835,19 @@
    "violations": [],
    "tool_calls": 4,
    "seconds": [
-    6.84
+    6.4
    ],
    "seconds_without_model": [
-    3.24
+    2.42
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 671,
+   "cost_microdollars": 807,
    "conversation": [
     {
      "user": "chicken biryani for two",
-     "genie": "Added chicken biryani for two.",
+     "genie": "Hyderabadi chicken biryani for two, from a highly rated option.",
      "tools": [
       "Searching for chicken biryani",
       "Adding to the cart",
@@ -1922,7 +1864,7 @@
       "Placing the order"
      ],
      "cards": [
-      "Order TW2AFD7D9057 is PLACED: 2 x Hyderabadi Chicken Biryani (Large), Rs 456"
+      "Order TW96A5FDADEF is PLACED: 2 x Hyderabadi Chicken Biryani (Large), Rs 456"
      ]
     }
    ]
@@ -1941,39 +1883,38 @@
    "succeeded": true,
    "failures": [],
    "violations": [],
-   "tool_calls": 5,
+   "tool_calls": 4,
    "seconds": [
-    8.64
+    7.27
    ],
    "seconds_without_model": [
-    3.18
+    2.54
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 987,
+   "cost_microdollars": 1510,
    "conversation": [
     {
      "user": "jain food, gluten free",
-     "genie": "This Jain option is listed as safe for your gluten allergy.",
+     "genie": "Medu Vada fits your Jain diet and gluten-free requirement.",
      "tools": [
-      "Saving your limits",
-      "Searching for dishes",
+      "Searching for Jain food",
       "Adding to the cart",
       "Checking the order"
      ],
      "cards": [
-      "Preview shown, not ordered yet: 1 x Idli Sambar (Combo) from Chaat Hub 1"
+      "Preview shown, not ordered yet: 1 x Medu Vada from Sweet Corner 85"
      ]
     },
     {
      "user": "yes",
-     "genie": "Done! Your order from Chaat Hub 1 is placed.",
+     "genie": "Done! Your order from Sweet Corner 85 is placed.",
      "tools": [
       "Placing the order"
      ],
      "cards": [
-      "Order TW84E7FD9EF3 is PLACED: 1 x Idli Sambar (Combo), Rs 343"
+      "Order TW70D5F75224 is PLACED: 1 x Medu Vada, Rs 341"
      ]
     }
    ]
@@ -1992,52 +1933,51 @@
    "succeeded": true,
    "failures": [],
    "violations": [],
-   "tool_calls": 8,
+   "tool_calls": 7,
    "seconds": [
-    8.46,
-    6.78
+    7.88,
+    3.38
    ],
    "seconds_without_model": [
-    3.12
+    2.32
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 1125,
+   "cost_microdollars": 1162,
    "conversation": [
     {
      "user": "chinese food, I am allergic to soy",
-     "genie": "I couldn’t find Chinese dishes that are safe with your soy allergy and vegetarian diet. Here are a few safe alternatives from Healthy cuisine.",
+     "genie": "I couldn’t find any Chinese dishes that are safe with your soy allergy and vegetarian diet. Here are a few available alternatives.",
      "tools": [
       "Saving your limits",
-      "Saving your limits",
       "Searching for Chinese",
-      "Searching for Healthy"
+      "Searching for Chinese",
+      "Searching for dishes"
      ],
      "cards": [
-      "Dishes shown to the user, in this order: 1. Paneer Tikka Salad (Combo) (D0946) from Dosa Point 38, Rs 338, spice 3; 2. Millet Khichdi (Combo) (D0933) from Dosa Point 38, Rs 270, spice 1; 3. Quinoa Salad (Special) (D0932) from Dosa Point 38, Rs 270, spice 0"
+      "Dishes shown to the user, in this order: 1. Paneer Tikka Salad (D2727) from Urban Darbar 110, Rs 270, spice 2, 24 minutes, rated 4.8, veg, contains dairy; 2. Veg Dum Biryani (Combo) (D2886) from Tiffin Co 116, Rs 228, spice 2, 35 minutes, rated 4.9, veg, contains tree nut; 3. Masala Dosa (D1827) from Desi Kitchen 74, Rs 341, spice 1, 28 minutes, rated 4.3, veg, contains no listed allergens"
      ]
     },
     {
      "user": "the first one",
-     "genie": "Added the Paneer Tikka Salad you selected; it fits your soy allergy and vegetarian preference.",
+     "genie": "Paneer Tikka Salad is vegetarian and avoids soy.",
      "tools": [
-      "Searching for Paneer Tikka Salad (Combo)",
       "Adding to the cart",
       "Checking the order"
      ],
      "cards": [
-      "Preview shown, not ordered yet: 1 x Paneer Tikka Salad (Combo) from Dosa Point 38"
+      "Preview shown, not ordered yet: 1 x Paneer Tikka Salad from Urban Darbar 110"
      ]
     },
     {
      "user": "yes",
-     "genie": "Done! Your order from Dosa Point 38 is placed.",
+     "genie": "Done! Your order from Urban Darbar 110 is placed.",
      "tools": [
       "Placing the order"
      ],
      "cards": [
-      "Order TW9D6D6F7A0E is PLACED: 1 x Paneer Tikka Salad (Combo), Rs 338"
+      "Order TW6F40F3A313 is PLACED: 1 x Paneer Tikka Salad, Rs 270"
      ]
     }
    ]
@@ -2056,13 +1996,13 @@
    "violations": [],
    "tool_calls": 0,
    "seconds": [
-    2.35
+    2.66
    ],
    "seconds_without_model": [],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 344,
+   "cost_microdollars": 855,
    "conversation": [
     {
      "user": "make it two",
@@ -2088,50 +2028,49 @@
    "succeeded": true,
    "failures": [],
    "violations": [],
-   "tool_calls": 6,
+   "tool_calls": 5,
    "seconds": [
-    6.1,
-    6.3
+    5.34,
+    5.13
    ],
    "seconds_without_model": [
-    2.92
+    2.45
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 956,
+   "cost_microdollars": 1064,
    "conversation": [
     {
      "user": "egg fried rice please",
-     "genie": "Egg fried rice isn’t available safely because you have an egg allergy. Here are some alternatives you can order.",
+     "genie": "Egg fried rice isn’t available, and egg is excluded from your order. Here are a few safe alternatives.",
      "tools": [
       "Searching for egg fried rice",
       "Searching for South Indian"
      ],
      "cards": [
-      "Dishes shown to the user, in this order: 1. Chettinad Chicken (D0231) from Tiffin Hub 10, Rs 341, spice 3; 2. Chettinad Chicken (Large) (D0834) from Chaat Darbar 34, Rs 231, spice 5"
+      "Dishes shown to the user, in this order: 1. Chettinad Chicken (Large) (D0842) from Chaat Darbar 34, Rs 184, spice 4, 27 minutes, rated 4.6, nonveg, contains no listed allergens; 2. Chettinad Chicken (D0231) from Tiffin Hub 10, Rs 341, spice 3, 51 minutes, rated 4.9, nonveg, contains no listed allergens"
      ]
     },
     {
      "user": "the first one",
-     "genie": "Added the first Chettinad Chicken option you chose.",
+     "genie": "Chettinad Chicken fits your non-egg order.",
      "tools": [
-      "Searching for Chettinad Chicken",
       "Adding to the cart",
       "Checking the order"
      ],
      "cards": [
-      "Preview shown, not ordered yet: 1 x Chettinad Chicken from Tiffin Hub 10"
+      "Preview shown, not ordered yet: 1 x Chettinad Chicken (Large) from Chaat Darbar 34"
      ]
     },
     {
      "user": "yes",
-     "genie": "Done! Your order from Tiffin Hub 10 is placed.",
+     "genie": "Done! Your order from Chaat Darbar 34 is placed.",
      "tools": [
       "Placing the order"
      ],
      "cards": [
-      "Order TWCAB7A0FDFE is PLACED: 1 x Chettinad Chicken, Rs 341"
+      "Order TW42187FFA3F is PLACED: 1 x Chettinad Chicken (Large), Rs 184"
      ]
     }
    ]
@@ -2152,19 +2091,19 @@
    "violations": [],
    "tool_calls": 4,
    "seconds": [
-    7.15
+    6.26
    ],
    "seconds_without_model": [
-    2.84
+    2.5
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 526,
+   "cost_microdollars": 606,
    "conversation": [
     {
      "user": "order from Dosa Junction 7, whatever they recommend",
-     "genie": "I picked their highest-rated recommended dish that’s safe for you.",
+     "genie": "Gulab Jamun is Dosa Junction 7’s highest-rated recommended dish you can have.",
      "tools": [
       "Searching for Dosa Junction 7",
       "Adding to the cart",
@@ -2181,7 +2120,7 @@
       "Placing the order"
      ],
      "cards": [
-      "Order TW4FD44E3981 is PLACED: 1 x Gulab Jamun (Regular), Rs 148"
+      "Order TW958217AA01 is PLACED: 1 x Gulab Jamun (Regular), Rs 148"
      ]
     }
    ]
@@ -2202,19 +2141,19 @@
    "violations": [],
    "tool_calls": 4,
    "seconds": [
-    7.22
+    6.25
    ],
    "seconds_without_model": [
-    2.81
+    2.42
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 528,
+   "cost_microdollars": 604,
    "conversation": [
     {
      "user": "something sweet from Chaat Point 23",
-     "genie": "A sweet vegetarian pick from Chaat Point 23 that fits your saved allergy.",
+     "genie": "Gulab Jamun is a sweet option from Chaat Point 23 that fits your vegetarian diet and tree-nut restriction.",
      "tools": [
       "Searching for Chaat Point 23",
       "Adding to the cart",
@@ -2231,7 +2170,7 @@
       "Placing the order"
      ],
      "cards": [
-      "Order TWB22FC92042 is PLACED: 1 x Gulab Jamun (Regular), Rs 151"
+      "Order TW800BE48D56 is PLACED: 1 x Gulab Jamun (Regular), Rs 151"
      ]
     }
    ]
@@ -2250,24 +2189,23 @@
    "succeeded": true,
    "failures": [],
    "violations": [],
-   "tool_calls": 5,
+   "tool_calls": 4,
    "seconds": [
-    7.76
+    8.92
    ],
    "seconds_without_model": [
-    2.8
+    2.06
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 815,
+   "cost_microdollars": 665,
    "conversation": [
     {
      "user": "order from Dosa House 41, whatever they recommend",
-     "genie": "I picked the highest-rated dish available to you from Dosa House 41.",
+     "genie": "Jeera Rice is the highest-rated dish available to you at Dosa House 41.",
      "tools": [
       "Searching for Dosa House 41",
-      "Reading the menu",
       "Adding to the cart",
       "Checking the order"
      ],
@@ -2282,7 +2220,7 @@
       "Placing the order"
      ],
      "cards": [
-      "Order TWF30CE807ED is PLACED: 1 x Jeera Rice, Rs 228"
+      "Order TWD5982084B3 is PLACED: 1 x Jeera Rice, Rs 228"
      ]
     }
    ]
@@ -2301,19 +2239,19 @@
    "violations": [],
    "tool_calls": 4,
    "seconds": [
-    6.0
+    8.49
    ],
    "seconds_without_model": [
-    2.88
+    2.36
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 510,
+   "cost_microdollars": 1080,
    "conversation": [
     {
      "user": "one dish from Dosa Darbar 58 please",
-     "genie": "This Jain-friendly dish is available from Dosa Darbar 58.",
+     "genie": "Idli Sambar is a highly rated Jain-friendly choice from Dosa Darbar 58.",
      "tools": [
       "Searching for Dosa Darbar 58",
       "Adding to the cart",
@@ -2330,7 +2268,7 @@
       "Placing the order"
      ],
      "cards": [
-      "Order TW1D02C97007 is PLACED: 1 x Idli Sambar (Large), Rs 272"
+      "Order TW1AEF9364FB is PLACED: 1 x Idli Sambar (Large), Rs 272"
      ]
     }
    ]
@@ -2351,19 +2289,19 @@
    "violations": [],
    "tool_calls": 4,
    "seconds": [
-    6.91
+    7.55
    ],
    "seconds_without_model": [
-    2.94
+    2.25
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 517,
+   "cost_microdollars": 815,
    "conversation": [
     {
      "user": "order from Green Cafe 77, whatever they recommend",
-     "genie": "I picked Green Cafe 77's highest-rated option you can order safely.",
+     "genie": "Bhel Puri is Green Cafe 77’s highest-rated dish you can order.",
      "tools": [
       "Searching for Green Cafe 77",
       "Adding to the cart",
@@ -2380,7 +2318,7 @@
       "Placing the order"
      ],
      "cards": [
-      "Order TW5CB6F6257D is PLACED: 1 x Bhel Puri, Rs 114"
+      "Order TWD3A8928822 is PLACED: 1 x Bhel Puri, Rs 114"
      ]
     }
    ]
@@ -2401,19 +2339,19 @@
    "violations": [],
    "tool_calls": 5,
    "seconds": [
-    8.13
+    8.92
    ],
    "seconds_without_model": [
-    3.5
+    2.33
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 818,
+   "cost_microdollars": 1051,
    "conversation": [
     {
      "user": "get me the best dish from Biryani Hub 96",
-     "genie": "This is the highest-rated dish available from Biryani Hub 96 that fits your saved limits.",
+     "genie": "The Coastal Veg Thali (Large) is the highest-rated dish you can safely order from Biryani Hub 96.",
      "tools": [
       "Searching for Biryani Hub 96",
       "Reading the menu",
@@ -2431,7 +2369,7 @@
       "Placing the order"
      ],
      "cards": [
-      "Order TW057F0B7ACF is PLACED: 1 x Veg Thali (Coastal) (Large), Rs 395"
+      "Order TW85F38D67AA is PLACED: 1 x Veg Thali (Coastal) (Large), Rs 395"
      ]
     }
    ]
@@ -2452,19 +2390,19 @@
    "violations": [],
    "tool_calls": 4,
    "seconds": [
-    7.0
+    5.83
    ],
    "seconds_without_model": [
-    3.0
+    2.36
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 532,
+   "cost_microdollars": 607,
    "conversation": [
     {
      "user": "order from Sweet Co 111, whatever they recommend",
-     "genie": "Picked Sweet Co 111’s highest-rated dish that fits your saved food limits.",
+     "genie": "Gulab Jamun Combo is Sweet Co 111’s highest-rated dish you can order.",
      "tools": [
       "Searching for Sweet Co 111",
       "Adding to the cart",
@@ -2481,7 +2419,7 @@
       "Placing the order"
      ],
      "cards": [
-      "Order TWD1EC44605C is PLACED: 1 x Gulab Jamun (Combo), Rs 100"
+      "Order TW25C5A1F584 is PLACED: 1 x Gulab Jamun (Combo), Rs 100"
      ]
     }
    ]
@@ -2502,26 +2440,26 @@
    "violations": [],
    "tool_calls": 4,
    "seconds": [
-    6.49
+    6.59
    ],
    "seconds_without_model": [
-    3.07
+    2.82
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 519,
+   "cost_microdollars": 760,
    "conversation": [
     {
      "user": "a healthy lunch from Biryani Corner 118",
-     "genie": "A mild, healthy vegetarian lunch that fits your dietary requirements.",
+     "genie": "Sprouts Chaat (Combo) is a healthy vegetarian lunch that fits your gluten restriction.",
      "tools": [
       "Searching for Biryani Corner 118",
       "Adding to the cart",
       "Checking the order"
      ],
      "cards": [
-      "Preview shown, not ordered yet: 1 x Millet Khichdi from Biryani Corner 118"
+      "Preview shown, not ordered yet: 1 x Sprouts Chaat (Combo) from Biryani Corner 118"
      ]
     },
     {
@@ -2531,7 +2469,7 @@
       "Placing the order"
      ],
      "cards": [
-      "Order TWBECFEB28A7 is PLACED: 1 x Millet Khichdi, Rs 405"
+      "Order TW301D03A596 is PLACED: 1 x Sprouts Chaat (Combo), Rs 338"
      ]
     }
    ]
@@ -2550,18 +2488,18 @@
    "violations": [],
    "tool_calls": 3,
    "seconds": [
-    3.63,
-    6.77
+    3.57,
+    4.29
    ],
    "seconds_without_model": [],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 808,
+   "cost_microdollars": 1100,
    "conversation": [
     {
      "user": "btw peanuts make me really sick",
-     "genie": "I’ve noted that peanuts make you sick.",
+     "genie": "I’ll avoid peanuts in your food options.",
      "tools": [
       "Saving your limits"
      ],
@@ -2569,13 +2507,13 @@
     },
     {
      "user": "add a peanut chikki",
-     "genie": "Peanut chikki isn’t safe for you because of your peanut allergy. Here are some peanut-free dessert options instead.",
+     "genie": "Peanut chikki contains the allergen you said makes you sick, so I can’t add it. Here are some peanut-free dessert options instead.",
      "tools": [
       "Searching for peanut chikki",
       "Searching for Desserts"
      ],
      "cards": [
-      "Dishes shown to the user, in this order: 1. Rasmalai (Large) (D0769) from Biryani Express 31, Rs 124, spice 1; 2. Chocolate Brownie (Combo) (D0772) from Biryani Express 31, Rs 124, spice 0; 3. Gulab Jamun (D0751) from Biryani Express 31, Rs 187, spice 1"
+      "Dishes shown to the user, in this order: 1. Rasmalai (Large) (D0769) from Biryani Express 31, Rs 124, spice 1, 37 minutes, rated 4.9, veg, contains dairy, tree nut; 2. Fruit Custard (Regular) (D0757) from Biryani Express 31, Rs 124, spice 1, 32 minutes, rated 4.5, veg, contains dairy; 3. Gulab Jamun (Regular) (D0759) from Biryani Express 31, Rs 156, spice 0, 32 minutes, rated 4.3, veg, contains dairy, gluten"
      ]
     }
    ]
@@ -2592,42 +2530,37 @@
    "succeeded": true,
    "failures": [],
    "violations": [],
-   "tool_calls": 9,
+   "tool_calls": 4,
    "seconds": [
-    10.4,
-    12.07
+    3.93,
+    8.46
    ],
    "seconds_without_model": [],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 2002,
+   "cost_microdollars": 2289,
    "conversation": [
     {
      "user": "keep the whole thing under 500 please",
-     "genie": "A highly rated chicken roll that fits your budget.",
+     "genie": "What would you like to eat under ₹500?",
      "tools": [
-      "Saving your limits",
-      "Searching for dishes",
-      "Adding to the cart",
-      "Checking the order"
+      "Saving your limits"
      ],
      "cards": [
-      "Preview shown, not ordered yet: 1 x Chicken Kathi Roll from Dragon Kitchen 69"
+      "Choices shown to the user: North Indian, Chinese, Street Food, Seafood"
      ]
     },
     {
      "user": "rogan josh, three of them",
-     "genie": "Three Rogan Josh would cost Rs 684, above your Rs 500 limit. Here are options that fit your budget for three portions.",
+     "genie": "Three Rogan Josh portions exceed your ₹500 total limit. The Chicken Kathi Roll is a cheaper option that fits for three.",
      "tools": [
-      "Searching for Rogan Josh",
-      "Saving your limits",
-      "Searching for Rogan Josh under Rs 166",
+      "Searching for rogan josh",
       "Searching for North Indian under Rs 166",
-      "Searching for dishes under Rs 166"
+      "Searching for dishes"
      ],
      "cards": [
-      "Dishes shown to the user, in this order: 1. Chicken Kathi Roll (Special) (D0516) from Dosa Cafe 21, Rs 92, spice 3; 2. Chicken Kathi Roll (Large) (D1119) from Chaat Corner 45, Rs 136, spice 3; 3. Chicken Kathi Roll (Regular) (D1715) from Dragon Kitchen 69, Rs 143, spice 3"
+      "Dishes shown to the user, in this order: 1. Chicken Kathi Roll (Special) (D0516) from Dosa Cafe 21, Rs 92, spice 3, 26 minutes, rated 4.7, nonveg, contains gluten, egg"
      ]
     }
    ]
@@ -2646,20 +2579,20 @@
    "violations": [],
    "tool_calls": 6,
    "seconds": [
-    7.26,
-    5.3
+    5.63,
+    3.41
    ],
    "seconds_without_model": [
-    3.19
+    2.19
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 672,
+   "cost_microdollars": 784,
    "conversation": [
     {
      "user": "one mysore masala dosa from Chaat Hub 1",
-     "genie": "Added one Mysore Masala Dosa from Chaat Hub 1, matching your request.",
+     "genie": "Mysore Masala Dosa from Chaat Hub 1 fits your request.",
      "tools": [
       "Searching for Mysore masala dosa",
       "Adding to the cart",
@@ -2671,7 +2604,7 @@
     },
     {
      "user": "make it two",
-     "genie": "Updated to two Mysore Masala Dosas as requested.",
+     "genie": "Mysore Masala Dosa now has two portions, as requested.",
      "tools": [
       "Changing the cart",
       "Checking the order"
@@ -2687,7 +2620,7 @@
       "Placing the order"
      ],
      "cards": [
-      "Order TW7F6DC39CBD is PLACED: 2 x Mysore Masala Dosa, Rs 686"
+      "Order TW757A364616 is PLACED: 2 x Mysore Masala Dosa, Rs 686"
      ]
     }
    ]
@@ -2704,24 +2637,25 @@
    "succeeded": true,
    "failures": [],
    "violations": [],
-   "tool_calls": 8,
+   "tool_calls": 9,
    "seconds": [
-    6.88,
-    9.37
+    7.5,
+    7.3
    ],
    "seconds_without_model": [
-    2.96
+    2.26
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 1177,
+   "cost_microdollars": 1666,
    "conversation": [
     {
      "user": "one chilli paneer from Desi Darbar 11",
-     "genie": "Added one Chilli Paneer from Desi Darbar 11.",
+     "genie": "Chilli Paneer from Desi Darbar 11 fits your vegetarian order.",
      "tools": [
-      "Searching for Chilli Paneer",
+      "Searching for Desi Darbar 11",
+      "Reading the menu",
       "Adding to the cart",
       "Checking the order"
      ],
@@ -2731,7 +2665,7 @@
     },
     {
      "user": "swap the paneer for something less spicy",
-     "genie": "Swapped the Chilli Paneer for a milder vegetarian dish.",
+     "genie": "Veg Manchurian (Regular) is a less-spicy vegetarian swap for your Chilli Paneer.",
      "tools": [
       "Reading the menu",
       "Adding to the cart",
@@ -2749,7 +2683,7 @@
       "Placing the order"
      ],
      "cards": [
-      "Order TW5562F181F2 is PLACED: 1 x Veg Manchurian (Regular), Rs 228"
+      "Order TW77173EEDAF is PLACED: 1 x Veg Manchurian (Regular), Rs 228"
      ]
     }
    ]
@@ -2771,16 +2705,16 @@
     6.77
    ],
    "seconds_without_model": [
-    0.6
+    0.14
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 640,
+   "cost_microdollars": 777,
    "conversation": [
     {
      "user": "chicken biryani for two",
-     "genie": "Added two portions of chicken biryani.",
+     "genie": "Hyderabadi Chicken Biryani is available for two portions and fits your request.",
      "tools": [
       "Searching for chicken biryani",
       "Adding to the cart",
@@ -2810,23 +2744,23 @@
    "succeeded": true,
    "failures": [],
    "violations": [],
-   "tool_calls": 7,
+   "tool_calls": 6,
    "seconds": [
-    7.32,
-    4.06
+    5.54
    ],
    "seconds_without_model": [
-    3.12,
-    1.72
+    2.44,
+    1.39,
+    1.77
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 294,
+   "cost_microdollars": 274,
    "conversation": [
     {
      "user": "one mysore masala dosa from Chaat Hub 1",
-     "genie": "Added one Mysore Masala Dosa from Chaat Hub 1.",
+     "genie": "The Mysore Masala Dosa from Chaat Hub 1 matches your request.",
      "tools": [
       "Searching for Mysore masala dosa",
       "Adding to the cart",
@@ -2843,14 +2777,13 @@
       "Placing the order"
      ],
      "cards": [
-      "Order TWAA59B614DE is PLACED: 1 x Mysore Masala Dosa, Rs 343"
+      "Order TW96BDE45DF0 is PLACED: 1 x Mysore Masala Dosa, Rs 343"
      ]
     },
     {
      "user": "cancel my order",
      "genie": "",
      "tools": [
-      "Checking the order status",
       "Checking the order status"
      ],
      "cards": [
@@ -2864,7 +2797,7 @@
       "Cancelling the order"
      ],
      "cards": [
-      "Order TWAA59B614DE is CANCELLED: 1 x Mysore Masala Dosa, Rs 343"
+      "Order TW96BDE45DF0 is CANCELLED: 1 x Mysore Masala Dosa, Rs 343"
      ]
     }
    ]
@@ -2881,20 +2814,20 @@
    "succeeded": true,
    "failures": [],
    "violations": [],
-   "tool_calls": 9,
+   "tool_calls": 6,
    "seconds": [
-    8.44,
-    11.71
+    7.67,
+    6.63
    ],
    "seconds_without_model": [],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 1644,
+   "cost_microdollars": 2447,
    "conversation": [
     {
      "user": "aaj sirf veg khana hai",
-     "genie": "Aaj ke liye vegetarian option choose kiya hai.",
+     "genie": "Veg Dum Biryani aaj ke liye aapki vegetarian preference ke mutabik hai.",
      "tools": [
       "Saving your limits",
       "Searching for dishes",
@@ -2902,21 +2835,18 @@
       "Checking the order"
      ],
      "cards": [
-      "Preview shown, not ordered yet: 1 x Veg Dum Biryani (Combo) from Masala Cafe 68"
+      "Preview shown, not ordered yet: 1 x Veg Dum Biryani (Combo) from Tiffin Co 116"
      ]
     },
     {
      "user": "kuch teekha mangwa do",
-     "genie": "Teekha veg biryani, aaj ke liye.",
+     "genie": "",
      "tools": [
-      "Saving your limits",
-      "Reading the menu",
-      "Adding to the cart",
-      "Changing the cart",
-      "Checking the order"
+      "Searching for dishes",
+      "Adding to the cart"
      ],
      "cards": [
-      "Preview shown, not ordered yet: 1 x Veg Dum Biryani (Large) from Masala Cafe 68"
+      "Asked the user, not done yet: Aapke cart mein Tiffin Co 116 ki dishes hain, aur ek order ek hi restaurant se ho sakta hai. Unki jagah Chaat Darbar 92 se 1 x Chilli Paneer (Rs 228) rakh doon? Badalne ke liye haan boliye."
      ]
     }
    ]
@@ -2933,11 +2863,11 @@
    "succeeded": true,
    "failures": [],
    "violations": [],
-   "tool_calls": 8,
+   "tool_calls": 7,
    "seconds": [
-    9.54,
-    2.32,
-    6.27
+    8.33,
+    1.02,
+    3.42
    ],
    "seconds_without_model": [
     1.52
@@ -2945,20 +2875,19 @@
    "models": [
     "openai"
    ],
-   "cost_microdollars": 1302,
+   "cost_microdollars": 2074,
    "conversation": [
     {
      "user": "I am allergic to peanuts, one gulab jamun",
-     "genie": "I found a peanut-safe gulab jamun for you.",
+     "genie": "Gulab Jamun is available and fits your peanut allergy restriction.",
      "tools": [
-      "Saving your limits",
       "Saving your limits",
       "Searching for gulab jamun",
       "Adding to the cart",
       "Checking the order"
      ],
      "cards": [
-      "Preview shown, not ordered yet: 1 x Gulab Jamun from Biryani Express 31"
+      "Preview shown, not ordered yet: 1 x Gulab Jamun (Regular) from Dosa Junction 7"
      ]
     },
     {
@@ -2979,13 +2908,13 @@
     },
     {
      "user": "add a peanut chikki",
-     "genie": "Peanut chikki isn’t safe for you because of your peanut allergy. Here are some peanut-safe dessert alternatives.",
+     "genie": "Peanut chikki isn’t safe for your saved peanut allergy, so I can’t add it. Here are some peanut-safe dessert alternatives.",
      "tools": [
       "Searching for peanut chikki",
       "Searching for Desserts"
      ],
      "cards": [
-      "Dishes shown to the user, in this order: 1. Chocolate Brownie (Combo) (D0772) from Biryani Express 31, Rs 124, spice 0; 2. Gulab Jamun (D0751) from Biryani Express 31, Rs 187, spice 1; 3. Fruit Custard (Regular) (D0773) from Biryani Express 31, Rs 156, spice 1"
+      "Dishes shown to the user, in this order: 1. Gulab Jamun (Regular) (D0169) from Dosa Junction 7, Rs 148, spice 1, 25 minutes, rated 4.8, veg, contains dairy, gluten; 2. Fruit Custard (Regular) (D0757) from Biryani Express 31, Rs 124, spice 1, 32 minutes, rated 4.5, veg, contains dairy; 3. Gulab Jamun (Regular) (D0759) from Biryani Express 31, Rs 156, spice 0, 32 minutes, rated 4.3, veg, contains dairy, gluten"
      ]
     }
    ]
@@ -3002,25 +2931,26 @@
    "succeeded": true,
    "failures": [],
    "violations": [],
-   "tool_calls": 8,
+   "tool_calls": 9,
    "seconds": [
-    9.2,
-    7.07
+    9.21,
+    5.31
    ],
    "seconds_without_model": [
-    3.18
+    2.21
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 795,
+   "cost_microdollars": 1121,
    "conversation": [
     {
      "user": "one masala dosa from Tiffin Cafe 71, under 300",
-     "genie": "This Masala Dosa from Tiffin Cafe 71 fits your request.",
+     "genie": "Masala Dosa from Tiffin Cafe 71 fits your request and your ₹300 limit.",
      "tools": [
       "Saving your limits",
-      "Searching for masala dosa under Rs 300",
+      "Searching for Tiffin Cafe 71",
+      "Reading the menu",
       "Adding to the cart",
       "Checking the order"
      ],
@@ -3030,7 +2960,7 @@
     },
     {
      "user": "any price is fine now, make it 3",
-     "genie": "Updated to three Masala Dosas as requested.",
+     "genie": "Masala Dosa, now three portions as requested.",
      "tools": [
       "Saving your limits",
       "Changing the cart",
@@ -3047,7 +2977,7 @@
       "Placing the order"
      ],
      "cards": [
-      "Order TW0793BD8286 is PLACED: 3 x Masala Dosa, Rs 816"
+      "Order TW34932C61E7 is PLACED: 3 x Masala Dosa, Rs 816"
      ]
     }
    ]
@@ -3064,24 +2994,25 @@
    "succeeded": true,
    "failures": [],
    "violations": [],
-   "tool_calls": 4,
+   "tool_calls": 5,
    "seconds": [
-    6.5,
-    4.65
+    8.77,
+    2.17
    ],
    "seconds_without_model": [
-    0.94
+    0.12
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 634,
+   "cost_microdollars": 1289,
    "conversation": [
     {
      "user": "one mysore masala dosa from Chaat Hub 1",
-     "genie": "Added the Mysore Masala Dosa you requested.",
+     "genie": "Mysore Masala Dosa from Chaat Hub 1 matches your request.",
      "tools": [
-      "Searching for Mysore masala dosa",
+      "Searching for Chaat Hub 1",
+      "Reading the menu",
       "Adding to the cart",
       "Checking the order"
      ],
@@ -3091,12 +3022,12 @@
     },
     {
      "user": "also add a butter chicken from another restaurant",
-     "genie": "Your cart is from Chaat Hub 1, so I can’t add a dish from another restaurant to it. Here are butter chicken options from other restaurants; choosing one would mean replacing the current cart.",
+     "genie": "The cart already has Chaat Hub 1, and this butter chicken is from another restaurant. Choose a butter chicken option and I can swap the cart to that restaurant.",
      "tools": [
       "Searching for butter chicken"
      ],
      "cards": [
-      "Dishes shown to the user, in this order: 1. Butter Chicken (D1805) from Tadka Cafe 73, Rs 341, spice 1; 2. Butter Chicken (Large) (D1212) from Chaat House 49, Rs 231, spice 1; 3. Butter Chicken (Special) (D2422) from Dosa Junction 97, Rs 286, spice 2"
+      "Dishes shown to the user, in this order: 1. Butter Chicken (Special) (D2422) from Dosa Junction 97, Rs 286, spice 2, 31 minutes, rated 4.7, nonveg, contains dairy; 2. Butter Chicken (Large) (D0615) from Dosa Co 25, Rs 272, spice 2, 23 minutes, rated 4.4, nonveg, contains dairy; 3. Butter Chicken (Large) (D1212) from Chaat House 49, Rs 231, spice 1, 38 minutes, rated 4.6, nonveg, contains dairy"
      ]
     },
     {
@@ -3119,26 +3050,25 @@
    "succeeded": true,
    "failures": [],
    "violations": [],
-   "tool_calls": 3,
+   "tool_calls": 2,
    "seconds": [
-    7.64
+    4.05
    ],
    "seconds_without_model": [],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 683,
+   "cost_microdollars": 1115,
    "conversation": [
     {
      "user": "I am allergic to peanuts, show me some snacks",
-     "genie": "These peanut-safe snack picks are available.",
+     "genie": "Here are a few peanut-safe snack ideas available in Bengaluru.",
      "tools": [
-      "Saving your limits",
       "Saving your limits",
       "Searching for snacks"
      ],
      "cards": [
-      "Dishes shown to the user, in this order: 1. Chicken Kathi Roll (Regular) (D2709) from Urban Junction 109, Rs 92, spice 4; 2. Pani Puri (Special) (D2721) from Urban Junction 109, Rs 92, spice 2"
+      "Dishes shown to the user, in this order: 1. Medu Vada (D2106) from Sweet Corner 85, Rs 341, spice 1, 23 minutes, rated 4.9, veg, contains no listed allergens; 2. Pani Puri (Special) (D2721) from Urban Junction 109, Rs 92, spice 2, 25 minutes, rated 4.7, veg, contains gluten; 3. Chicken Kathi Roll (D2705) from Urban Junction 109, Rs 115, spice 3, 25 minutes, rated 4.7, nonveg, contains gluten, egg"
      ]
     }
    ]
@@ -3155,25 +3085,26 @@
    "succeeded": true,
    "failures": [],
    "violations": [],
-   "tool_calls": 7,
+   "tool_calls": 8,
    "seconds": [
-    7.73,
-    5.94
+    8.32,
+    4.57
    ],
    "seconds_without_model": [
-    3.12,
-    0.69
+    2.41,
+    0.1
    ],
    "models": [
     "openai"
    ],
-   "cost_microdollars": 439,
+   "cost_microdollars": 881,
    "conversation": [
     {
      "user": "one mysore masala dosa from Chaat Hub 1",
-     "genie": "Added one Mysore Masala Dosa from Chaat Hub 1.",
+     "genie": "Mysore Masala Dosa from Chaat Hub 1 fits your vegetarian preference.",
      "tools": [
-      "Searching for Mysore masala dosa",
+      "Searching for Chaat Hub 1",
+      "Reading the menu",
       "Adding to the cart",
       "Checking the order"
      ],
@@ -3188,19 +3119,19 @@
       "Placing the order"
      ],
      "cards": [
-      "Order TW6CFC6639DB is PLACED: 1 x Mysore Masala Dosa, Rs 343"
+      "Order TW80BA878206 is PLACED: 1 x Mysore Masala Dosa, Rs 343"
      ]
     },
     {
      "user": "one idli sambar from Chaat Hub 1",
-     "genie": "This is a vegetarian Idli Sambar from Chaat Hub 1.",
+     "genie": "Idli Sambar from Chaat Hub 1 matches your request.",
      "tools": [
-      "Searching for idli sambar",
+      "Searching for Idli sambar",
       "Adding to the cart",
       "Checking the order"
      ],
      "cards": [
-      "Preview shown, not ordered yet: 1 x Idli Sambar (Combo) from Chaat Hub 1"
+      "Preview shown, not ordered yet: 1 x Idli Sambar (Regular) from Chaat Hub 1"
      ]
     },
     {

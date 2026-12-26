@@ -1,5 +1,6 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from functools import partial
 from uuid import uuid4
 
@@ -21,9 +22,8 @@ PREVIEW = ("preview_order", {"note": "A good pick."})
 
 
 @pytest.fixture
-def play(monkeypatch, server_url):
+def play(monkeypatch):
     """Return a function that scripts the model behind the real endpoint."""
-    monkeypatch.setattr(get_settings(), "mcp_url", f"{server_url}/mcp")
 
     def script(*replies) -> ScriptedModel:
         model = ScriptedModel(*replies)
@@ -103,12 +103,34 @@ def test_a_yes_from_an_old_tab_does_not_order_a_newer_cart(sign_up, play):
     assert client.get("/api/orders").json()[0]["items"][0]["quantity"] == 2
 
 
-def test_the_token_genie_uses_is_deleted_after_the_turn(sign_up, play, db):
+def test_genie_uses_its_tools_without_a_token(sign_up, play, db):
     client = sign_up()
     play("Hello")
     send(client, "hi")
     kinds = db.scalars(select(AccessToken.kind).where(AccessToken.user_id == user_id(client)))
     assert list(kinds) == ["session"]
+
+
+def test_two_turns_at_once_never_mix_their_users(sign_up, play):
+    clients = [sign_up() for _ in range(4)]
+    play()
+
+    class AddOneDosa(ScriptedModel):
+        async def __call__(self, request):
+            has_added = any("D0001" in str(vars(entry)) for entry in request.entries)
+            self.replies = ["Added."] if has_added else [[ADD_DOSA]]
+            async for part in super().__call__(request):
+                yield part
+
+    model = AddOneDosa()
+    with pytest.MonkeyPatch.context() as patch:
+        turn = partial(GenieTurn, ask=model, find_food=keep_everything)
+        patch.setattr("backend.api.chat.GenieTurn", turn)
+        with ThreadPoolExecutor(4) as pool:
+            list(pool.map(lambda client: send(client, "a dosa"), clients))
+    for client in clients:
+        items = client.get("/api/cart").json()["items"]
+        assert [(item["dish_id"], item["quantity"]) for item in items] == [("D0001", 1)]
 
 
 def test_a_chat_belongs_to_one_user(sign_up, play):
@@ -151,10 +173,16 @@ def test_a_second_message_waits_for_the_first(sign_up, play, db):
     send(client, "hi", chat_id)
 
 
+@asynccontextmanager
+async def broken_tools(user_id: str):
+    raise ConnectionError("secret detail")
+    yield
+
+
 def test_a_broken_connection_frees_the_chat(sign_up, play, monkeypatch):
     client = sign_up()
     play()
-    monkeypatch.setattr(get_settings(), "mcp_url", "http://127.0.0.1:9/mcp")
+    monkeypatch.setattr("backend.api.chat.connect_own_tools", broken_tools)
     events = send(client, "hi")
     assert [event["type"] for event in events] == ["chat", "error", "done"]
     assert client.get(f"/api/chat/{events[0]['chat_id']}").json()["is_answering"] is False
@@ -165,7 +193,7 @@ def test_a_message_that_was_not_answered_ends_the_wait_for_a_yes(sign_up, play, 
     play([ADD_DOSA], [PREVIEW])
     chat_id = send(client, "a dosa")[0]["chat_id"]
     pending = db.scalar(select(Chat.pending).where(Chat.id == chat_id))
-    monkeypatch.setattr(get_settings(), "mcp_url", "http://127.0.0.1:9/mcp")
+    monkeypatch.setattr("backend.api.chat.connect_own_tools", broken_tools)
     send(client, "wait, make it two", chat_id)
     db.commit()
     assert db.scalar(select(Chat.pending).where(Chat.id == chat_id)) is None
@@ -192,6 +220,15 @@ def test_a_turn_holds_no_database_connection(sign_up, play, monkeypatch):
     play("Hello")
     send(sign_up(), "hi")
     assert held == [0]
+
+
+def test_an_idle_connection_that_was_closed_is_replaced():
+    with engine.connect() as connection:
+        connection.connection.record_info["used_at"] = 0
+        connection.connection.dbapi_connection.close()
+    for _ in range(engine.pool.checkedin()):
+        with engine.connect() as connection:
+            assert connection.scalar(select(1)) == 1
 
 
 def test_characters_the_database_cannot_store_are_dropped(sign_up, play, db, own_site_counters):
@@ -391,7 +428,8 @@ def test_judges_share_a_login_but_not_a_limit(db, own_site_counters, monkeypatch
 def test_a_late_turn_does_not_overwrite_a_newer_one(sign_up, db):
     client = sign_up()
     user = db.get(User, user_id(client))
-    old = chats.create_chat(db, user)
+    old = chats.create_chat(db, user, "first")
+    db.commit()
     db.expunge(old)
     newer = utc_now() + TURN_LIFETIME * 2
     db.execute(update(Chat).where(Chat.id == old.id).values(busy_until=newer))
@@ -399,7 +437,8 @@ def test_a_late_turn_does_not_overwrite_a_newer_one(sign_up, db):
     old.messages = [{"role": "user", "text": "late"}]
     chats.finish_turn(db, old)
     saved = client.get(f"/api/chat/{old.id}").json()
-    assert (saved["messages"], saved["is_answering"]) == ([], True)
+    assert [message["text"] for message in saved["messages"]] == ["first"]
+    assert saved["is_answering"] is True
 
 
 def test_a_message_is_saved_before_the_answer(sign_up, play, monkeypatch, db):

@@ -8,8 +8,10 @@ from starlette.types import Scope
 WEB_FOLDER = Path(__file__).parent / "web_build"
 WEB_PAGE = WEB_FOLDER / "index.html"
 
+# Speech goes straight from the browser to Google, with a key that works once.
 CONTENT_POLICY = (
-    "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+    "default-src 'self'; connect-src 'self' wss://generativelanguage.googleapis.com; "
+    "img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
     "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 )
 PAGE_HEADERS = {

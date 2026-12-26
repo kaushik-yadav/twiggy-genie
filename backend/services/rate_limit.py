@@ -61,17 +61,16 @@ def reject_if_limit_reached(db: Session, key: str, limit: int, window_seconds: i
 
 
 def count_together(db: Session, *groups: list[Limit]) -> list[Limit]:
-    """Count one attempt against every limit, group by group, and return the limits it would pass.
+    """Count one attempt against every limit, and return the limits it would pass.
 
     A refused attempt is not counted, so it never uses up a longer or a shared limit.
     """
-    for limits in groups:
-        passed = add_to_counts(db, limits) if limits else []
-        if passed:
-            db.rollback()
-            return passed
-    db.commit()
-    return []
+    passed = add_to_counts(db, [limit for limits in groups for limit in limits])
+    if passed:
+        db.rollback()
+    else:
+        db.commit()
+    return passed
 
 
 def add_to_counts(db: Session, limits: list[Limit]) -> list[Limit]:

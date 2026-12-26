@@ -23,9 +23,9 @@ from backend.config import SITE_URL
 from backend.database import SessionLocal
 from backend.errors import TwiggyError, error_body, invalid_input_body
 from backend.mcp_tools import TOOLS
-from backend.models import User
 from backend.schemas import ChatLimits
 from backend.services.accounts import find_user_by_token
+from backend.services.carts import read_shopper
 
 INVALID_CALL = "Some arguments are invalid, so nothing was done or saved."
 SEND_LIMITS_AGAIN = " Send the call again, with every allergy or diet it had."
@@ -55,16 +55,14 @@ If nothing suitable is found, say so and offer an alternative instead of swappin
 
 def find_access(token: str) -> AccessToken | None:
     with SessionLocal() as db:
-        # One read needs no transaction, which saves two trips to the database on every call.
-        db.connection(execution_options={"isolation_level": "AUTOCOMMIT"})
-        user = find_user_by_token(db, token.strip(), ("mcp", "genie"))
+        user = find_user_by_token(db, token.strip(), ("mcp",))
     if user is None:
         return None
     return AccessToken(token=token, client_id=user.id, subject=user.id, scopes=[])
 
 
 class TwiggyTokenVerifier(TokenVerifier):
-    """Accept only Twiggy MCP tokens and Genie's own. The SDK answers 401 to anything else."""
+    """Accept only Twiggy MCP tokens. The SDK answers 401 to anything else."""
 
     async def verify_token(self, token: str) -> AccessToken | None:
         return await run_sync(find_access, token)
@@ -102,7 +100,7 @@ def run_tool(user_id: str, name: str, arguments: dict) -> CallToolResult:
     try:
         body = tool.input_model.model_validate(given)
         with SessionLocal() as db:
-            user = db.get(User, user_id)
+            user = read_shopper(db, user_id)
             if user is None:
                 raise TwiggyError("INVALID_TOKEN", "This token is invalid or expired.", 401)
             output = tool.run(db, user, body)

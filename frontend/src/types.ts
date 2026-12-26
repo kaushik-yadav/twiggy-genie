@@ -171,9 +171,15 @@ export interface Message {
   isGoodbye?: boolean
 }
 
+/** Only in a call: a recorded sentence, raw sound, or the end of the speech. */
+export type SoundEvent =
+  | { type: 'clip'; name: string }
+  | { type: 'sound'; data: string }
+  | { type: 'spoken'; is_whole: boolean }
+
 export type ChatEvent =
-  // Quick means that code answers at once, so nobody has to be told to wait.
-  | { type: 'chat'; chat_id: string; is_quick?: boolean }
+  | SoundEvent
+  | { type: 'chat'; chat_id: string }
   | { type: 'goodbye' }
   | { type: 'text'; text: string }
   | { type: 'step_start' | 'step_end'; step: Step }

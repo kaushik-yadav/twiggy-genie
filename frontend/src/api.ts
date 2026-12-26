@@ -1,3 +1,4 @@
+import { defer } from './defer'
 import type { Script } from './script'
 import type { ChatEvent } from './types'
 
@@ -59,56 +60,69 @@ export async function callApi<T>(method: string, path: string, body?: object): P
 
 export type LiveVoiceUse = 'dictation' | 'call'
 
-type LiveVoiceEvent = { answer: string; seconds: number } | { ready: true } | { words: string }
-
-/** Ask the server for a live voice connection. It lasts as long as this request stays open.
- *  The browser can only send sound on it. The words come back here, through our server. */
-export async function openLiveVoice(
-  offer: string,
-  use: LiveVoiceUse,
-  signal: AbortSignal,
-  onEvent: (event: LiveVoiceEvent) => void,
-): Promise<void> {
-  const response = await request('POST', '/api/voice/live', { offer, use }, signal)
-  const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader()
-  let unread = ''
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) return
-    const parts = (unread + value).split('\n\n')
-    unread = parts.pop() ?? ''
-    for (const part of parts) {
-      // The other lines only keep the connection open.
-      if (part.startsWith('data: ')) onEvent(JSON.parse(part.slice('data: '.length)))
-    }
-  }
+interface LiveVoice {
+  token: string
+  setup: object
+  seconds: number
 }
 
-/** Send a message to Genie and hand over each event as it arrives. */
+/** A key for one live line to Google. It only writes down speech, and ends by itself. */
+export async function openLiveVoice(use: LiveVoiceUse, signal: AbortSignal): Promise<LiveVoice> {
+  const response = await request('POST', '/api/voice/live', { use }, signal)
+  return response.json()
+}
+
+interface ChatBody {
+  message: string
+  chat_id: string | null
+  ask_id: string | null
+  keep_limits: boolean
+  script: Script
+  is_call: boolean
+}
+
+/** Send a message to Genie and hand over each event as it arrives.
+ *  Resolves when the answer is saved. In a call, the rest of the speech still follows. */
 export async function streamChat(
-  body: {
-    message: string
-    chat_id: string | null
-    ask_id: string | null
-    keep_limits: boolean
-    script: Script
-    is_call: boolean
-  },
+  body: ChatBody,
   onEvent: (event: ChatEvent) => void,
+  silence?: AbortSignal,
 ): Promise<void> {
-  const response = await request('POST', '/api/chat', body)
+  const control = new AbortController()
+  const response = await request('POST', '/api/chat', body, control.signal)
   const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader()
-  let unread = ''
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) throw new Error('The answer stopped early')
-    const parts = (unread + value).split('\n\n')
-    unread = parts.pop() ?? ''
-    for (const part of parts) {
-      const event: ChatEvent = JSON.parse(part.slice('data: '.length))
-      onEvent(event)
-      // The server only tidies up after this.
-      if (event.type === 'done') return
+  const saved = defer<void>()
+  let isSaved = false
+  // Before that, the answer is still needed even when nobody listens.
+  const stopSpeech = () => {
+    if (isSaved) control.abort()
+  }
+  silence?.addEventListener('abort', stopSpeech)
+
+  function take(event: ChatEvent): void {
+    onEvent(event)
+    if (event.type !== 'done') return
+    isSaved = true
+    saved.resolve()
+    if (silence?.aborted) stopSpeech()
+  }
+
+  async function read(): Promise<void> {
+    let unread = ''
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) return
+      const parts = (unread + value).split('\n\n')
+      unread = parts.pop() ?? ''
+      for (const part of parts) take(JSON.parse(part.slice('data: '.length)))
     }
   }
+
+  read()
+    .catch(() => undefined)
+    .finally(() => {
+      saved.reject(new Error('The answer stopped early'))
+      onEvent({ type: 'spoken', is_whole: false })
+    })
+  return saved.promise
 }

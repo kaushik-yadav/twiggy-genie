@@ -6,7 +6,12 @@ from dataclasses import dataclass
 import httpx2
 from mcp.client import Client
 from mcp.client.streamable_http import streamable_http_client
+from mcp.server.auth.middleware.auth_context import auth_context_var
+from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
+from mcp.server.auth.provider import AccessToken
 from mcp.types import Tool
+
+from backend.mcp_server import mcp_server
 
 TIMEOUT_SECONDS = 30
 # The model never gets this tool. Only code calls it, after the user's yes.
@@ -75,6 +80,22 @@ SHOW_ORDER_NOTE = {
     f"order is then shown for the user's yes. {NOTE_FOR_USER['description']}",
 }
 
+# Only in a call. The model decides with the search, so it is not asked again after it.
+AFTER_SEARCH = {
+    "then": {
+        "type": "string",
+        "enum": ["offer", "order", "look"],
+        "description": "What happens with the results. order: the best match goes into an empty "
+        "cart and is shown for their yes. Use it when they want food and the query or the filters "
+        "say what. offer: the best matches are shown to choose from. Use it only when they ask to "
+        "see options, more options or ideas. 'Get me something light' asks for one dish, not for "
+        "options. look: slow, because you read the results first and then add the dish that fits. "
+        "Only for what the query and the filters cannot say, such as 'something light' or "
+        "'something from Dosa Cafe', and for two different dishes.",
+    },
+    "portions": {"type": "integer", "minimum": 1, "description": "How many they want"},
+}
+
 # Left out to save tokens, or because the model has no use for them.
 HIDDEN_FROM_MODEL = {
     "confirmation_id", "expires_at", "next_step", "summary", "open_hours", "price_band",
@@ -135,7 +156,7 @@ class TwiggyTools:
         tool = self.tools.get(name)
         return bool(tool and tool.annotations and tool.annotations.destructive_hint)
 
-    def list_for_model(self, can_ask: bool) -> list[dict]:
+    def list_for_model(self, can_ask: bool, is_call: bool = False) -> list[dict]:
         listed = []
         for name, tool in self.tools.items():
             if name == PLACE_ORDER:
@@ -147,6 +168,9 @@ class TwiggyTools:
             if name in ("add_to_cart", "update_cart_item"):
                 properties = {**parameters["properties"], SHOW_ORDER: SHOW_ORDER_NOTE}
                 parameters = {**parameters, "properties": properties}
+            if name == "search_restaurants" and is_call:
+                properties = {**parameters["properties"], **AFTER_SEARCH}
+                parameters = {**parameters, "properties": properties, "required": ["then"]}
             description = tool.description or ""
             if name == "clear_cart":
                 # Genie takes back an allergy with remove_allergy, which keeps the cart.
@@ -175,10 +199,27 @@ listed_tools: dict[str, list[Tool]] = {}
 
 
 @asynccontextmanager
+async def connect_own_tools(user_id: str) -> AsyncIterator[TwiggyTools]:
+    """The same MCP server without the network in between. Only our own code names the user."""
+    access = AccessToken(token="", client_id=user_id, subject=user_id, scopes=[])
+    previous = auth_context_var.set(AuthenticatedUser(access))
+    try:
+        async with Client(mcp_server) as client:
+            yield await read_tools(client, "own")
+    finally:
+        auth_context_var.reset(previous)
+
+
+async def read_tools(client: Client, server: str) -> TwiggyTools:
+    if server not in listed_tools:
+        listed_tools[server] = (await client.list_tools()).tools
+    return TwiggyTools(client, listed_tools[server])
+
+
+@asynccontextmanager
 async def connect_tools(url: str, token: str) -> AsyncIterator[TwiggyTools]:
+    """Over the network with a token, as every other assistant does."""
     headers = {"Authorization": f"Bearer {token}"}
     async with httpx2.AsyncClient(headers=headers, timeout=TIMEOUT_SECONDS) as http:
         async with Client(streamable_http_client(url, http_client=http)) as client:
-            if url not in listed_tools:
-                listed_tools[url] = (await client.list_tools()).tools
-            yield TwiggyTools(client, listed_tools[url])
+            yield await read_tools(client, url)

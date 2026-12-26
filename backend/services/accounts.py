@@ -7,8 +7,9 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, contains_eager, joinedload
 
+from backend.database import read_only
 from backend.errors import TwiggyError
 from backend.geo import CITY_CENTRES, MAX_KM_FROM_CENTRE, distance_km
 from backend.models import AccessToken, Address, Cart, User, utc_now
@@ -20,8 +21,6 @@ MCP_TOKEN_LIFETIME = timedelta(days=60)
 TOKEN_LIFETIMES = {
     "session": SESSION_LIFETIME,
     "mcp": MCP_TOKEN_LIFETIME,
-    # Used by Genie for one message, then deleted.
-    "genie": timedelta(minutes=5),
 }
 MAX_MCP_TOKENS = 10
 # High, so that a visitor cannot push out the tokens other visitors are using.
@@ -119,11 +118,10 @@ def create_eval_user(
 
 def lock_profile(db: Session, user: User, will_change: bool = False) -> None:
     """Read the latest profile, and make other changes to it wait until this one is saved."""
-    user_row = select(User).where(User.id == user.id)
-    address_row = select(Address).where(Address.user_id == user.id)
-    for statement in (user_row, address_row):
-        locked = statement.with_for_update(read=not will_change, key_share=will_change)
-        db.scalars(locked.execution_options(populate_existing=True)).one()
+    both_rows = select(User).join(User.address).options(contains_eager(User.address))
+    statement = both_rows.where(User.id == user.id)
+    locked = statement.with_for_update(read=not will_change, key_share=will_change)
+    db.scalars(locked.execution_options(populate_existing=True)).one()
 
 
 def refuse_demo_account(user: User) -> None:
@@ -240,6 +238,7 @@ def find_user_by_token(db: Session, token: str, kinds: tuple[str, ...]) -> User 
         )
         .options(joinedload(User.address))
     )
+    read_only(db)
     user = db.scalar(statement)
     # Hand the connection back, or waiting requests could hold every connection and stall.
     db.commit()

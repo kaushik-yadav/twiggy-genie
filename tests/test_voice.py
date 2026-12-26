@@ -1,64 +1,48 @@
 import asyncio
 import base64
 import json
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
-import httpx2
 import pytest
 from sqlalchemy import func, select
 
 from backend.agent import voice
+from backend.agent.phrases import list_clips
+from backend.agent.speaker import take_known_start
 from backend.api.voice import LONGEST_SECONDS
-from backend.models import Chat, RateLimit
+from backend.models import RateLimit
 from backend.services import chat_limits
-from tests.test_chat_api import own_site_counters, user_id  # noqa: F401
+from tests.test_chat_api import own_site_counters, play  # noqa: F401
 
-OFFER = "v=0\r\no=- a small offer\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n"
-COMMANDS = "m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"
-CALL_SECONDS = 1
-CALL_COST = CALL_SECONDS * voice.HEARING_MICRODOLLARS_PER_SECOND
-# A finished call is rounded up, so it can cost this much more.
-ROUNDING = 2 * voice.HEARING_MICRODOLLARS_PER_SECOND
+CLIP_FOLDER = Path("frontend/src/voice")
+SETUP_LIMIT = 90
+DICTATION_COST = LONGEST_SECONDS["dictation"] * voice.HEARING_MICRODOLLARS_PER_SECOND
 DISH = {"name": "Masala Dosa", "price": 1272}
 
 
 @pytest.fixture
-def calls(monkeypatch):
-    """Replace OpenAI and the clock, and record which calls were opened and ended."""
-    opened, ended = [], []
+def tokens(monkeypatch):
+    """Replace Google's one-time tokens, and record how long each may be used."""
+    made = []
 
-    async def open_live_call(offer):
-        opened.append(offer)
-        return "v=0 the answer", f"rtc_{len(opened)}"
+    def create(seconds):
+        made.append(seconds)
+        return f"auth_tokens/{len(made)}"
 
-    async def end_live_call(call_id):
-        ended.append(call_id)
-
-    heard = [voice.Heard(), voice.Heard(words=" Hi"), voice.Heard(words=" there")]
-
-    async def follow_live_call(call_id):
-        for part in heard:
-            yield part
-        while True:
-            await asyncio.sleep(0.2)
-            yield voice.Heard()
-
-    monkeypatch.setattr(voice, "open_live_call", open_live_call)
-    monkeypatch.setattr(voice, "end_live_call", end_live_call)
-    monkeypatch.setattr(voice, "follow_live_call", follow_live_call)
-    longest = {"dictation": CALL_SECONDS, "call": CALL_SECONDS}
-    monkeypatch.setattr("backend.api.voice.LONGEST_SECONDS", longest)
-    return SimpleNamespace(opened=opened, ended=ended, heard=heard)
+    monkeypatch.setattr(voice, "create_hearing_token", create)
+    return made
 
 
 @pytest.fixture
 def spoken(monkeypatch):
     sent = []
 
-    def speak(text):
+    async def speak(text):
         sent.append(text)
         yield b"\1\2"
         yield b"\3\4"
@@ -67,29 +51,24 @@ def spoken(monkeypatch):
     return sent
 
 
-@pytest.fixture
-def save_chat(db):
-    """Return a function that saves a chat with these answers and gives its id."""
-
-    def save(client, *answers) -> str:
-        chat_id = f"chat_{user_id(client)}"
-        messages = [{"role": "user", "text": "secret words of the user"}]
-        messages += [{"role": "assistant", "text": text, "cards": []} for text in answers]
-        db.add(Chat(id=chat_id, user_id=user_id(client), messages=messages))
-        db.commit()
-        return chat_id
-
-    return save
-
-
-def start_call(client, headers=None, **changes):
-    body = {"offer": OFFER, "use": "dictation"} | changes
-    return client.post("/api/voice/live", json=body, headers=headers)
-
-
 @pytest.fixture(autouse=True)
 def own_voice_money(monkeypatch, own_site_counters):  # noqa: F811
     monkeypatch.setattr(chat_limits, "VOICE_SPEND_KEY", f"voice-spend-{uuid4()}")
+
+
+def listen(client, headers=None, **changes):
+    return client.post("/api/voice/live", json={"use": "dictation"} | changes, headers=headers)
+
+
+def talk(client, message="hi", is_call=True) -> list[dict]:
+    response = client.post("/api/chat", json={"message": message, "is_call": is_call})
+    assert response.status_code == 200, response.text
+    lines = [line for line in response.text.split("\n") if line.startswith("data: ")]
+    return [json.loads(line.removeprefix("data: ")) for line in lines]
+
+
+def pick_sound(events: list[dict]) -> list[dict]:
+    return [event for event in events if event["type"] in ("clip", "sound", "spoken")]
 
 
 def money_spent(db) -> int:
@@ -98,35 +77,95 @@ def money_spent(db) -> int:
     return db.scalar(statement) or 0
 
 
-def test_a_live_call_is_opened_and_ended_by_the_server(sign_up, calls, db):
-    response = start_call(sign_up())
-    events = [part for part in response.text.split("\n\n") if part.startswith("data: ")]
-    assert [json.loads(event.removeprefix("data: ")) for event in events] == [
-        {"answer": "v=0 the answer", "seconds": CALL_SECONDS},
-        {"ready": True},
-        {"words": " Hi"},
-        {"words": " there"},
-    ]
-    assert calls.opened == [OFFER]
-    assert calls.ended == ["rtc_1"]
-    assert 0 < money_spent(db) <= CALL_COST + ROUNDING
+@pytest.mark.parametrize("use", ["dictation", "call"])
+def test_the_page_gets_one_locked_line_paid_in_full(sign_up, tokens, db, use):
+    body = listen(sign_up(), use=use).json()
+    seconds = LONGEST_SECONDS[use]
+    assert body == {"token": "auth_tokens/1", "setup": voice.HEARING, "seconds": seconds}
+    assert tokens == [seconds]
+    assert money_spent(db) == seconds * voice.HEARING_MICRODOLLARS_PER_SECOND
 
 
-def test_pushing_in_extra_sound_ends_the_call_and_is_paid(sign_up, calls, db):
-    calls.heard.extend([voice.Heard(seconds=500), voice.Heard(words=" more")])
-    assert "more" not in start_call(sign_up()).text
-    assert calls.ended == ["rtc_1"]
-    assert money_spent(db) >= 500 * voice.HEARING_MICRODOLLARS_PER_SECOND
+def test_a_token_works_once_and_can_only_write_down_speech(monkeypatch):
+    sent = []
+
+    def post(url, headers, json, timeout):
+        sent.append(json)
+        reply = {"name": "auth_tokens/1"}
+        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: reply)
+
+    monkeypatch.setattr(voice.httpx2, "post", post)
+    before = datetime.now(UTC)
+    assert voice.create_hearing_token(SETUP_LIMIT) == "auth_tokens/1"
+    body = sent[0]
+    assert body["uses"] == 1
+    assert body["bidiGenerateContentSetup"] == voice.HEARING
+    assert body["bidiGenerateContentSetup"]["generationConfig"] == {"responseModalities": ["TEXT"]}
+    longest = timedelta(seconds=SETUP_LIMIT + voice.SPARE_SECONDS + 5)
+    assert datetime.fromisoformat(body["expireTime"]) < before + longest
 
 
-def test_a_call_that_breaks_off_is_still_ended(sign_up, calls, monkeypatch):
-    async def fail(call_id):
+def test_the_page_never_gets_the_real_key(sign_up, tokens):
+    key = voice.get_settings().gemini_api_key
+    assert not key or key not in listen(sign_up()).text
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [{"use": "forever"}, {"use": None}, {"seconds": 3600}, {"model": "gemini"}, {"setup": {}}],
+)
+def test_nothing_else_about_a_line_can_be_chosen(sign_up, tokens, changes):
+    assert listen(sign_up(), **changes).status_code == 422
+    assert tokens == []
+
+
+def test_voice_needs_a_web_login(new_client, get_token, tokens):
+    client = new_client()
+    for headers in ({}, {"Authorization": f"Bearer {get_token()}"}):
+        assert listen(client, headers).status_code == 401
+    assert tokens == []
+
+
+def test_each_person_has_a_voice_limit(sign_up, tokens):
+    client = sign_up()
+    with ThreadPoolExecutor(11) as pool:
+        statuses = list(pool.map(lambda _: listen(client).status_code, range(11)))
+    assert sorted(statuses) == [200] * 10 + [429]
+    assert len(tokens) == 10
+
+
+def test_parallel_lines_cannot_slip_past_the_money(sign_up, tokens, db, monkeypatch):
+    monkeypatch.setattr(chat_limits, "VOICE_MICRODOLLARS_PER_DAY", DICTATION_COST * 3)
+    client = sign_up()
+    with ThreadPoolExecutor(6) as pool:
+        statuses = list(pool.map(lambda _: listen(client).status_code, range(6)))
+    assert statuses.count(200) <= 3
+    assert set(statuses) == {200, 429}
+    assert money_spent(db) <= DICTATION_COST * 3
+
+
+def test_one_visitor_cannot_use_up_the_voice_of_all(sign_up, tokens, monkeypatch):
+    monkeypatch.setattr(chat_limits, "VOICE_MICRODOLLARS_PER_IP", DICTATION_COST - 1)
+    response = listen(sign_up())
+    assert response.status_code == 429
+    assert "still type" in response.json()["error"]["message"]
+    assert tokens == []
+
+
+def test_voice_money_is_apart_from_messages(sign_up, tokens, db):
+    chat_limits.record_spend(db, chat_limits.SITE_MICRODOLLARS_PER_DAY)
+    assert listen(sign_up()).status_code == 200
+
+
+def test_a_line_that_does_not_open_gives_a_clear_error_and_costs_nothing(sign_up, monkeypatch, db):
+    def fail(_):
         raise RuntimeError("secret detail")
-        yield
 
-    monkeypatch.setattr(voice, "follow_live_call", fail)
-    assert "secret" not in start_call(sign_up()).text
-    assert calls.ended == ["rtc_1"]
+    monkeypatch.setattr(voice, "create_hearing_token", fail)
+    response = listen(sign_up())
+    assert response.status_code == 503
+    assert "secret" not in response.text
+    assert money_spent(db) == 0
 
 
 def test_money_from_yesterday_does_not_raise_the_limit_of_today(db):
@@ -136,152 +175,77 @@ def test_money_from_yesterday_does_not_raise_the_limit_of_today(db):
     assert money_spent(db) == 0
 
 
-@pytest.mark.parametrize(("status", "is_ended"), [(200, True), (404, True), (500, False)])
-async def test_a_call_only_counts_as_ended_when_openai_says_so(monkeypatch, status, is_ended):
-    tries = []
-
-    async def post(self, url, **_):
-        tries.append(url)
-        return httpx2.Response(status)
-
-    monkeypatch.setattr(httpx2.AsyncClient, "post", post)
-    if is_ended:
-        await voice.end_live_call("rtc_1")
-        assert len(tries) == 1
-        return
-    with pytest.raises(RuntimeError):
-        await voice.end_live_call("rtc_1")
-    assert len(tries) == voice.TRIES_TO_END
+def test_a_call_hears_the_answer_in_the_same_stream(sign_up, play, spoken, db):  # noqa: F811
+    play("Dosa is a crisp pancake.")
+    events = talk(sign_up())
+    assert pick_sound(events) == [
+        {"type": "sound", "data": base64.b64encode(b"\1\2").decode()},
+        {"type": "sound", "data": base64.b64encode(b"\3\4").decode()},
+        {"type": "spoken", "is_whole": True},
+    ]
+    assert "done" in [event["type"] for event in events]
+    assert spoken == ["Dosa is a crisp pancake."]
+    assert money_spent(db) == len(spoken[0]) * voice.SPEAKING_MICRODOLLARS_PER_LETTER
 
 
-def test_the_page_never_gets_a_key_or_the_id_of_the_call(sign_up, calls):
-    text = start_call(sign_up()).text
-    assert "rtc_1" not in text
-    assert "sk-" not in text
-
-
-@pytest.mark.parametrize(
-    "changes",
-    [
-        {"offer": "hello, this is no offer"},
-        {"offer": "v=0" + "x" * 20_000},
-        {"offer": OFFER + COMMANDS},
-        {"offer": "v=0\r\no=- no sound at all"},
-        {"offer": OFFER + "m=video 9 UDP/TLS/RTP/SAVPF 96\r\n"},
-        {"use": "forever"},
-        {"seconds": 3600},
-        {"model": "gpt-realtime"},
-    ],
-)
-def test_nothing_else_about_a_call_can_be_chosen(sign_up, calls, changes):
-    assert start_call(sign_up(), **changes).status_code == 422
-    assert calls.opened == []
-
-
-def test_every_call_ends_before_the_server_must_stop():
-    assert max(LONGEST_SECONDS.values()) < 300
-
-
-def test_voice_needs_a_web_login(new_client, get_token, calls, spoken):
-    client = new_client()
-    token = {"Authorization": f"Bearer {get_token()}"}
-    for headers in ({}, token):
-        assert start_call(client, headers).status_code == 401
-        assert client.post("/api/chat/chat_1/speech", headers=headers).status_code == 401
-    assert calls.opened == spoken == []
-
-
-def test_each_person_has_a_voice_limit(sign_up, calls):
-    client = sign_up()
-    with ThreadPoolExecutor(11) as pool:
-        statuses = list(pool.map(lambda _: start_call(client).status_code, range(11)))
-    assert sorted(statuses) == [200] * 10 + [429]
-    assert len(calls.opened) == 10
-
-
-def test_parallel_calls_cannot_slip_past_the_money(sign_up, calls, db, monkeypatch):
-    monkeypatch.setattr(chat_limits, "VOICE_MICRODOLLARS_PER_DAY", CALL_COST * 3)
-    client = sign_up()
-    with ThreadPoolExecutor(6) as pool:
-        statuses = list(pool.map(lambda _: start_call(client).status_code, range(6)))
-    assert statuses.count(200) <= 3
-    assert set(statuses) == {200, 429}
-    assert money_spent(db) <= (CALL_COST + ROUNDING) * 3
-
-
-def test_one_visitor_cannot_use_up_the_voice_of_all(sign_up, calls, monkeypatch):
-    monkeypatch.setattr(chat_limits, "VOICE_MICRODOLLARS_PER_IP", CALL_COST - 1)
-    response = start_call(sign_up())
-    assert response.status_code == 429
-    assert "still type" in response.json()["error"]["message"]
-    assert calls.opened == []
-
-
-def test_voice_money_is_apart_from_messages(sign_up, calls, db):
-    chat_limits.record_spend(db, chat_limits.SITE_MICRODOLLARS_PER_DAY)
-    assert start_call(sign_up()).status_code == 200
-
-
-def test_a_call_that_does_not_open_gives_a_clear_error_and_costs_nothing(
-    sign_up, calls, monkeypatch, db
-):
-    async def fail(_):
-        raise RuntimeError("secret detail")
-
-    monkeypatch.setattr(voice, "open_live_call", fail)
-    response = start_call(sign_up())
-    assert response.status_code == 503
-    assert "secret" not in response.text
+def test_a_typed_chat_is_never_read_aloud(sign_up, play, spoken, db):  # noqa: F811
+    play("Dosa is a crisp pancake.")
+    assert pick_sound(talk(sign_up(), is_call=False)) == []
+    assert spoken == []
     assert money_spent(db) == 0
 
 
-def test_a_call_that_could_not_be_ended_is_paid_in_full(sign_up, calls, monkeypatch, db):
-    async def fail(_):
-        raise RuntimeError
-
-    monkeypatch.setattr(voice, "end_live_call", fail)
-    start_call(sign_up())
-    assert money_spent(db) == CALL_COST
+def test_the_question_of_an_order_is_always_read(sign_up, play, spoken):  # noqa: F811
+    play([("add_to_cart", {"dish_id": "D0001"})], [("preview_order", {"note": "A good pick."})])
+    assert pick_sound(talk(sign_up(), "a dosa"))[-1] == {"type": "spoken", "is_whole": True}
+    assert "Reply yes" in spoken[-1]
 
 
-def test_only_the_last_answer_is_read_aloud(
-    sign_up,
-    save_chat,
-    spoken,
-    db,
-):
-    client = sign_up()
-    chat_id = save_chat(client, "First answer.", "Second answer.")
-    # Words sent by the page are ignored, so the paid voice cannot be borrowed.
-    response = client.post(f"/api/chat/{chat_id}/speech", json={"text": "my own words"})
-    assert (response.status_code, response.content) == (200, b"\1\2\3\4")
-    assert spoken == ["Second answer."]
-    assert money_spent(db) == len("Second answer.") * voice.SPEAKING_MICRODOLLARS_PER_LETTER
-
-
-def test_nobody_can_listen_to_another_chat(sign_up, save_chat, spoken):
-    owner, stranger = sign_up(), sign_up()
-    chat_id = save_chat(owner, "Private answer.")
-    assert stranger.post(f"/api/chat/{chat_id}/speech").status_code == 404
-    assert spoken == []
-
-
-def test_a_chat_without_an_answer_has_nothing_to_say(sign_up, save_chat, spoken):
-    client = sign_up()
-    assert client.post(f"/api/chat/{save_chat(client)}/speech").status_code == 404
-    assert spoken == []
-
-
-def test_a_voice_that_fails_lets_the_page_use_its_own(sign_up, save_chat, monkeypatch, db):
-    def fail(text):
+def test_a_voice_that_fails_is_never_called_whole(sign_up, play, monkeypatch):  # noqa: F811
+    async def fail(text):
         raise RuntimeError("secret detail")
         yield
 
     monkeypatch.setattr(voice, "speak", fail)
-    client = sign_up()
-    response = client.post(f"/api/chat/{save_chat(client, 'Hello.')}/speech")
-    assert (response.status_code, "secret" in response.text) == (503, False)
-    assert money_spent(db) == 0
+    play("Dosa is a crisp pancake.")
+    events = talk(sign_up())
+    assert pick_sound(events) == [{"type": "spoken", "is_whole": False}]
+    assert "secret" not in json.dumps(events)
+    assert "Dosa is a crisp pancake." in json.dumps(events)
+
+
+def test_without_voice_money_the_answer_still_comes(sign_up, play, spoken, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(chat_limits, "VOICE_MICRODOLLARS_PER_DAY", 1)
+    play("Dosa is a crisp pancake.")
+    events = talk(sign_up())
+    assert pick_sound(events) == [{"type": "spoken", "is_whole": False}]
+    assert "Dosa is a crisp pancake." in json.dumps(events)
+    assert spoken == []
+
+
+def test_the_answer_is_saved_before_the_voice_has_finished(sign_up, play, monkeypatch):  # noqa: F811
+    async def speak_slowly(text):
+        await asyncio.sleep(1.5)
+        yield b"\1\2"
+
+    monkeypatch.setattr(voice, "speak", speak_slowly)
+    play("Dosa is a crisp pancake.")
+    started = time.perf_counter()
+    types = [event["type"] for event in talk(sign_up())]
+    assert time.perf_counter() - started >= 1.5
+    assert types.index("done") < types.index("sound")
+
+
+def test_fixed_sentences_are_played_from_a_recording():
+    sentence, name = next(iter(list_clips().items()))
+    assert take_known_start(f"{sentence} Dosa is here.") == ([name], "Dosa is here.")
+    # Only the start, because the voice model needs the rest in one piece.
+    assert take_known_start(f"Dosa is here. {sentence}") == ([], f"Dosa is here. {sentence}")
+
+
+def test_every_fixed_sentence_has_a_recording():
+    recorded = {path.stem for path in CLIP_FOLDER.glob("*.mp3")}
+    assert set(list_clips().values()) <= recorded
 
 
 @pytest.mark.parametrize(

@@ -11,7 +11,7 @@ router = APIRouter(prefix="/api/cart", tags=["cart"])
 @router.get("")
 def view(user: Shopper, db: Database) -> CartOutput:
     # The lock stops a change arriving between reading the cart and reading its dishes.
-    return show_cart(user, carts.get_cart(db, user, lock=True))
+    return show_cart(user, carts.get_cart(db, user))
 
 
 @router.post("/items")
