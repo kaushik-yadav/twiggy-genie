@@ -1,6 +1,7 @@
 import { Check, ChevronDown, CircleX } from 'lucide-react'
 import { motion } from 'motion/react'
 import { languageOf, withRupeeSign } from '../format'
+import { useWriter } from '../script'
 import type { Cart, Message, Step } from '../types'
 import { CardView } from './CardView'
 import { Genie } from './Face'
@@ -52,37 +53,35 @@ interface Props {
   message: Message
   isLatest: boolean
   isBusy: boolean
-  isSpeaking: boolean
-  canReply: boolean
   cart: Cart | null
   onReply: (text: string) => void
 }
 
-export function ChatMessage({ message, isLatest, isBusy, isSpeaking, canReply, cart, onReply }: Props) {
+export function ChatMessage({ message, isLatest, isBusy, cart, onReply }: Props) {
+  const write = useWriter()
   if (message.role === 'user') {
     return (
       <motion.p
         className="ml-auto w-fit max-w-[85%] rounded-3xl rounded-br-lg bg-raised px-4 py-2.5"
-        lang={languageOf(message.text)}
+        lang={languageOf(write(message.text))}
         initial={isLatest || isBusy ? { opacity: 0, y: 14 } : false}
         animate={{ opacity: 1, y: 0 }}
       >
         <span className="sr-only">You said: </span>
-        {message.text}
+        {write(message.text)}
       </motion.p>
     )
   }
   const isWorking = isLatest && isBusy
-  const mood = isWorking ? 'thinking' : isLatest && isSpeaking ? 'talking' : 'calm'
   return (
     <article className="grid grid-cols-[2rem_minmax(0,1fr)] gap-3">
-      <Genie mood={mood} className="size-8" />
+      <Genie mood={isWorking ? 'thinking' : 'calm'} className="size-8" />
       <div className="grid min-h-8 content-start gap-3 pt-0.5">
         <span className="sr-only">Genie: </span>
         {isWorking && !message.text && <WorkingLine steps={message.steps} />}
         {message.text && (
-          <p className="whitespace-pre-line" lang={languageOf(message.text)}>
-            {withRupeeSign(message.text)}
+          <p className="whitespace-pre-line" lang={languageOf(write(message.text))}>
+            {withRupeeSign(write(message.text))}
           </p>
         )}
         {message.cards.map((card, position) => (
@@ -91,7 +90,7 @@ export function ChatMessage({ message, isLatest, isBusy, isSpeaking, canReply, c
             card={card}
             cart={cart}
             isOpen={isLatest && !isBusy}
-            canReply={isLatest && !isBusy && canReply}
+            canReply={isLatest && !isBusy}
             onReply={onReply}
           />
         ))}

@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from backend.api.dependencies import Database, Shopper
+from backend.api.dependencies import AccountOwner, Database, Shopper
 from backend.schemas import AddToCartInput, CartItemUpdate, ChosenLimits, RecordId
 from backend.services import carts
 from backend.views import CartOutput, show_cart
@@ -31,14 +31,15 @@ def remove_all_items(user: Shopper, db: Database) -> CartOutput:
     return show_cart(user, carts.remove_all_dishes(db, user))
 
 
+# Only the web app may take back limits this way, not an assistant with a token.
 @router.put("/limits")
-def choose_limits(body: ChosenLimits, user: Shopper, db: Database) -> CartOutput:
+def choose_limits(body: ChosenLimits, user: AccountOwner, db: Database) -> CartOutput:
     """The preferences beside the chat. Genie reads them again before every answer."""
-    return show_cart(user, carts.choose_limits(db, user, **body.model_dump()))
+    return show_cart(user, carts.choose_limits(db, user, body.model_dump(exclude_unset=True)))
 
 
 @router.delete("/limits")
-def forget_limits(user: Shopper, db: Database) -> CartOutput:
+def forget_limits(user: AccountOwner, db: Database) -> CartOutput:
     """For a new chat: drop the diet and price limit named in the last one."""
     return show_cart(user, carts.start_new_chat(db, user))
 

@@ -138,7 +138,9 @@ def has_doubt(message: str) -> bool:
     """Any other mark, such as '?', '¬' or a quote, may change what the words mean."""
     text = SMILEY.sub("", unicodedata.normalize("NFKC", message))
     marks = {char for char in text if unicodedata.category(char)[0] not in "LMN"}
-    return not marks <= CLEAR_MARKS
+    # A yes in quotes, '!yes' and 'yes...' may be about the word or may not be finished.
+    is_odd = re.search(r"^\s*[.,!।'’-]|\.\s*\.|['’-]\s*$", text)
+    return bool(is_odd) or not marks <= CLEAR_MARKS
 
 
 def contains_only(words: list[str], phrases: list[str]) -> bool:
@@ -203,6 +205,12 @@ def asks_to_remove(message: str) -> bool:
 
 def claims_options(answer: str) -> bool:
     return bool(CLAIMS_OPTIONS.search(answer.lower()))
+
+
+def suggests_more(answer: str) -> bool:
+    """'I can swap it for a pizza instead' waits for an answer, also without a question mark."""
+    words = r"can|could|shall|should|would|want|instead|let me know|chahein|sakta|sakte"
+    return bool(re.search(rf"\b(?:{words})\b|सकता|सकते|चाहें", answer.lower()))
 
 
 def only_promises(answer: str) -> bool:

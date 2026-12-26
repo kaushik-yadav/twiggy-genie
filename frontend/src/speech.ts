@@ -1,20 +1,38 @@
 const SAMPLE_RATE = 24000
 // Enough sound in hand that a slow connection does not chop the first words.
-const START_DELAY_SECONDS = 0.3
+const START_DELAY_SECONDS = 0.25
 
-let player: AudioContext | null = null
+interface Player {
+  context: AudioContext
+  analyser: AnalyserNode
+}
+
+let player: Player | null = null
 let current: AbortController | null = null
 
 /** Browsers only allow sound that starts with a tap, so call this while handling one. */
 export function preparePlayer(): void {
-  player ??= new AudioContext({ sampleRate: SAMPLE_RATE })
-  void player.resume()
+  if (!player) {
+    const context = new AudioContext({ sampleRate: SAMPLE_RATE })
+    const analyser = context.createAnalyser()
+    analyser.connect(context.destination)
+    player = { context, analyser }
+  }
+  void player.context.resume()
 }
 
 export function stopSpeaking(): void {
   current?.abort()
   current = null
   window.speechSynthesis?.cancel()
+}
+
+/** How loud Genie speaks right now, for the moving ring on the call screen. */
+export function measureSpeech(): number {
+  if (!player) return 0
+  const samples = new Float32Array(player.analyser.fftSize)
+  player.analyser.getFloatTimeDomainData(samples)
+  return Math.sqrt(samples.reduce((sum, sample) => sum + sample * sample, 0) / samples.length)
 }
 
 /** Join a sample that was split between two network chunks. */
@@ -31,13 +49,24 @@ function readSamples(left: Uint8Array, chunk: Uint8Array): { samples: Float32Arr
   return { samples, left: bytes.slice(count * 2) }
 }
 
-async function playStream(stream: ReadableStream<Uint8Array>, context: AudioContext, signal: AbortSignal) {
+function wait(seconds: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, Math.max(0, seconds * 1000))
+    signal.addEventListener('abort', () => {
+      clearTimeout(timer)
+      resolve()
+    })
+  })
+}
+
+async function playStream(stream: ReadableStream<Uint8Array>, { context, analyser }: Player, signal: AbortSignal) {
   const reader = stream.getReader()
   let left: Uint8Array = new Uint8Array()
   let startAt = context.currentTime + START_DELAY_SECONDS
   while (true) {
     const { done, value } = await reader.read()
-    if (done || signal.aborted) return
+    if (signal.aborted) return
+    if (done) break
     const read = readSamples(left, value)
     left = read.left
     if (read.samples.length === 0) continue
@@ -45,24 +74,33 @@ async function playStream(stream: ReadableStream<Uint8Array>, context: AudioCont
     buffer.copyToChannel(read.samples, 0)
     const source = context.createBufferSource()
     source.buffer = buffer
-    source.connect(context.destination)
+    source.connect(analyser)
     startAt = Math.max(startAt, context.currentTime)
     source.start(startAt)
     startAt += buffer.duration
     signal.addEventListener('abort', () => source.stop())
   }
+  await wait(startAt - context.currentTime, signal)
 }
 
 /** The browser's own voice, only for when Genie's is not available. */
-function speakWithBrowser(text: string): void {
-  if (!text || !('speechSynthesis' in window)) return
-  const speech = new SpeechSynthesisUtterance(text)
-  speech.lang = 'en-IN'
-  window.speechSynthesis.speak(speech)
+function speakWithBrowser(text: string, signal: AbortSignal): Promise<void> {
+  if (!text || !('speechSynthesis' in window)) return Promise.resolve()
+  return new Promise((resolve) => {
+    const speech = new SpeechSynthesisUtterance(text)
+    speech.lang = 'en-IN'
+    speech.onend = () => resolve()
+    speech.onerror = () => resolve()
+    signal.addEventListener('abort', () => resolve())
+    window.speechSynthesis.speak(speech)
+  })
 }
 
+/** Only 'whole' means that the user heard everything, with each dish and the total. */
+export type Reading = 'whole' | 'partly' | 'interrupted'
+
 /** Read Genie's newest answer aloud. The server knows its text, so only the chat id is sent. */
-export async function speakAnswer(chatId: string, fallback: string): Promise<void> {
+export async function speakAnswer(chatId: string, fallback: string): Promise<Reading> {
   stopSpeaking()
   const control = new AbortController()
   current = control
@@ -70,10 +108,13 @@ export async function speakAnswer(chatId: string, fallback: string): Promise<voi
   try {
     const response = await fetch(`/api/chat/${chatId}/speech`, { method: 'POST', signal: control.signal })
     if (!response.ok || !response.body || !player) throw new Error('No voice')
-    void player.resume()
+    void player.context.resume()
     hasStarted = true
     await playStream(response.body, player, control.signal)
   } catch {
-    if (!control.signal.aborted && !hasStarted) speakWithBrowser(fallback)
+    if (control.signal.aborted) return 'interrupted'
+    if (!hasStarted) await speakWithBrowser(fallback, control.signal)
+    return control.signal.aborted ? 'interrupted' : 'partly'
   }
+  return control.signal.aborted ? 'interrupted' : 'whole'
 }

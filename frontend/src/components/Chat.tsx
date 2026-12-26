@@ -4,8 +4,11 @@ import { rupees, withRupeeSign } from '../format'
 import { listStarters, nameMealTime } from '../starters'
 import type { Card, Cart, Message, Profile, UsualOrder } from '../types'
 import type { useChat } from '../useChat'
-import { speakAnswer, stopSpeaking } from '../speech'
-import { useVoice } from '../useVoice'
+import { warmUpEar } from '../ear'
+import { useWriter, type Script } from '../script'
+import { preparePlayer } from '../speech'
+import { useDictation } from '../useDictation'
+import { CallScreen } from './CallScreen'
 import { ChatMessage } from './ChatMessage'
 import { Composer } from './Composer'
 import { Genie } from './Face'
@@ -16,6 +19,7 @@ interface Props {
   usual: UsualOrder | null
   chat: ReturnType<typeof useChat>
   cart: Cart | null
+  onScript: (script: Script) => void
 }
 
 function describeCard(card: Card): string {
@@ -34,37 +38,22 @@ function announce(message: Message | undefined, isBusy: boolean): string {
   return withRupeeSign(parts.filter(Boolean).join('. '))
 }
 
-export function Chat({ profile, usual, chat, cart }: Props) {
+export function Chat({ profile, usual, chat, cart, onScript }: Props) {
   const [draft, setDraft] = useState('')
+  const [isCalling, setIsCalling] = useState(false)
   const list = useRef<HTMLDivElement>(null)
   const isAtEnd = useRef(true)
   const input = useRef<HTMLTextAreaElement>(null)
-  const askIdAtStart = useRef<string | null>(null)
-  const isBusyNow = useRef(false)
   const { messages, isBusy, unsentText, send } = chat
-  isBusyNow.current = isBusy
+  const dictation = useDictation(useWriter(), setDraft)
+
+  useEffect(() => {
+    const timer = setTimeout(() => void warmUpEar(), 1500)
+    return () => clearTimeout(timer)
+  }, [])
 
   // It is never sent again by itself, because that could add a dish twice.
   useEffect(() => setDraft((current) => current || unsentText), [unsentText])
-
-  async function sendSpoken(text: string): Promise<void> {
-    if (isBusyNow.current) {
-      // Something else was sent meanwhile, so the user decides what to do with these words.
-      setDraft(text)
-      return
-    }
-    const answer = await send(text, askIdAtStart.current)
-    if (!answer || answer.error || !chat.chatId.current) return
-    const questions = answer.cards.map((card) => ('question' in card ? card.question : ''))
-    await speakAnswer(chat.chatId.current, [answer.text, ...questions].join(' '))
-  }
-  const voice = useVoice(sendSpoken)
-
-  function startSpeaking(): void {
-    // A spoken yes answers the card shown now, even if a newer one comes before it is heard.
-    askIdAtStart.current = chat.currentAskId()
-    void voice.start()
-  }
 
   const scrollToEnd = useCallback(() => {
     const box = list.current
@@ -72,14 +61,14 @@ export function Chat({ profile, usual, chat, cart }: Props) {
   }, [])
 
   // A new message always comes into view. While it grows, someone reading above is left alone.
-  const { clearProblem } = voice
+  const { clearProblem } = dictation
   useEffect(() => {
     isAtEnd.current = true
     clearProblem()
   }, [messages.length, clearProblem])
   useEffect(scrollToEnd, [messages, scrollToEnd])
 
-  // The voice bar and the phone keyboard make the list shorter, which would hide the last buttons.
+  // A taller message box and the phone keyboard make the list shorter, which would hide the last buttons.
   useEffect(() => {
     const observer = new ResizeObserver(scrollToEnd)
     observer.observe(list.current!)
@@ -92,7 +81,7 @@ export function Chat({ profile, usual, chat, cart }: Props) {
     const isTouch = window.matchMedia('(pointer: coarse)').matches
     const target = isTouch ? list.current : input.current
     target?.focus({ preventScroll: true })
-  }, [messages.length, isBusy, voice.stage])
+  }, [messages.length, isBusy, dictation.stage])
 
   function noteScroll(): void {
     const box = list.current!
@@ -100,19 +89,27 @@ export function Chat({ profile, usual, chat, cart }: Props) {
   }
 
   function reply(text: string): void {
-    stopSpeaking()
+    dictation.stop()
     void send(text)
   }
 
-  function sendDraft(): void {
-    const text = draft.trim()
-    if (!text || isBusy) return
+  async function sendDraft(): Promise<void> {
+    if (isBusy || dictation.stage === 'starting' || dictation.stage === 'finishing') return
+    const isListening = dictation.stage === 'listening'
+    // Sent in the middle of speaking, so the last words come first.
+    const text = (isListening ? await dictation.finish() : draft).trim()
+    dictation.stop()
+    if (!text) return
     setDraft('')
-    stopSpeaking()
+    const answer = await send(text)
     // A message that never reached Genie goes back into the box.
-    void send(text).then((answer) => {
-      if (answer?.error && answer.steps.length === 0) setDraft((current) => current || text)
-    })
+    if (answer?.error && answer.steps.length === 0) setDraft((current) => current || text)
+  }
+
+  function startCall(): void {
+    // Browsers only allow sound that starts with a tap.
+    preparePlayer()
+    setIsCalling(true)
   }
 
   const isOpening = messages.length === 0 && !isBusy
@@ -151,8 +148,6 @@ export function Chat({ profile, usual, chat, cart }: Props) {
               message={message}
               isLatest={position === messages.length - 1}
               isBusy={isBusy}
-              isSpeaking={false}
-              canReply={voice.stage === 'idle'}
               cart={cart}
               onReply={reply}
             />
@@ -163,11 +158,12 @@ export function Chat({ profile, usual, chat, cart }: Props) {
         <Composer
           draft={draft}
           isBusy={isBusy}
-          voice={voice}
+          dictation={dictation}
           input={input}
           onDraft={setDraft}
           onSend={sendDraft}
-          onSpeak={startSpeaking}
+          onCall={startCall}
+          onScript={onScript}
         />
         {isOpening && (
           <section aria-label={`Ideas for ${nameMealTime()}`} className="mt-4 flex flex-wrap justify-center gap-2">
@@ -179,6 +175,9 @@ export function Chat({ profile, usual, chat, cart }: Props) {
           </section>
         )}
       </div>
+      {isCalling && (
+        <CallScreen chat={chat} cart={cart} onScript={onScript} onClose={() => setIsCalling(false)} />
+      )}
     </main>
   )
 }

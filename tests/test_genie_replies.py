@@ -12,7 +12,7 @@ from backend.agent.llm import (
     cost_in_microdollars,
     gemini_contents,
 )
-from backend.agent.phrases import PHRASES, is_hinglish
+from backend.agent.phrases import HINDI_PHRASES, PHRASES, is_hinglish
 from backend.agent.replies import (
     asks_to_repeat,
     is_weak_yes,
@@ -121,8 +121,9 @@ def test_the_language_follows_the_newest_telling_message(messages, expected):
 
 @pytest.mark.parametrize("name", PHRASES)
 def test_both_languages_use_the_same_values(name):
-    english, hinglish = (set(re.findall(r"{(\w+)}", text)) for text in PHRASES[name])
-    assert english == hinglish
+    sentences = [*PHRASES[name], HINDI_PHRASES[name]]
+    english, hinglish, hindi = (set(re.findall(r"{(\w+)}", text)) for text in sentences)
+    assert english == hinglish == hindi
 
 
 @pytest.mark.parametrize(

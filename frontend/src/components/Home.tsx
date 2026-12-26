@@ -2,7 +2,7 @@ import { Menu, Receipt } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, callApi } from '../api'
 import { rupees } from '../format'
-import { stopSpeaking } from '../speech'
+import { readSavedScript, saveScript, ScriptContext, type Script } from '../script'
 import type { Cart, Message, Order, Profile, UsualOrder } from '../types'
 import { useChat } from '../useChat'
 import { useOrder } from '../useOrder'
@@ -30,6 +30,7 @@ export function Home({ profile, onProfile, onLogOut, onLoggedOut }: Props) {
   const [cart, setCart] = useState<Cart | null>(null)
   const [usual, setUsual] = useState<UsualOrder | null>(null)
   const [section, setSection] = useState<Section | null>(null)
+  const [script, setScript] = useState<Script>(readSavedScript)
   const [isCartLost, setIsCartLost] = useState(false)
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)
   const [isTicketOpen, setIsTicketOpen] = useState(false)
@@ -52,7 +53,7 @@ export function Home({ profile, onProfile, onLogOut, onLoggedOut }: Props) {
   /** A diet or price limit was for the last chat only. Dishes and allergies stay. */
   const dropOldLimits = useCallback(() => readCart('DELETE', '/api/cart/limits'), [readCart])
 
-  const chat = useChat(setCart, loadCart, onLoggedOut)
+  const chat = useChat(setCart, loadCart, onLoggedOut, script)
   const order = useOrder(findLatestOrder(chat.messages))
   const { chatId } = chat
 
@@ -65,7 +66,6 @@ export function Home({ profile, onProfile, onLogOut, onLoggedOut }: Props) {
   }, [chatId, loadCart, dropOldLimits])
 
   function startNewChat(): void {
-    stopSpeaking()
     chat.startNew()
     dropOldLimits()
   }
@@ -110,7 +110,18 @@ export function Home({ profile, onProfile, onLogOut, onLoggedOut }: Props) {
         onProfile={onProfile}
         onCart={setCart}
       />
-      <Chat profile={profile} usual={usual} chat={chat} cart={cart} />
+      <ScriptContext value={script}>
+        <Chat
+          profile={profile}
+          usual={usual}
+          chat={chat}
+          cart={cart}
+          onScript={(chosen) => {
+            setScript(chosen)
+            saveScript(chosen)
+          }}
+        />
+      </ScriptContext>
       {hasTicket && (
         <Ticket
           cart={cart}
@@ -123,10 +134,7 @@ export function Home({ profile, onProfile, onLogOut, onLoggedOut }: Props) {
           onRetry={loadCart}
           onCart={setCart}
           onFailed={loadCart}
-          onReview={() => {
-            stopSpeaking()
-            chat.send('Review my order')
-          }}
+          onReview={() => chat.send('Review my order')}
         />
       )}
       {section && (
