@@ -25,6 +25,13 @@ def load_menu_words() -> frozenset[str]:
 
 
 @lru_cache
+def list_dish_names() -> list[str]:
+    """Each dish once, without its size. The hearing model listens for these."""
+    dishes = json.loads((DATA_FOLDER / "dishes.json").read_text(encoding="utf-8"))
+    return sorted({dish["name"].split(" (")[0] for dish in dishes})
+
+
+@lru_cache
 def load_restaurant_names() -> frozenset[str]:
     restaurants = json.loads((DATA_FOLDER / "restaurants.json").read_text(encoding="utf-8"))
     return frozenset(place["name"].lower() for place in restaurants)

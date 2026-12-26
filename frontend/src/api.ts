@@ -84,23 +84,29 @@ export async function openLiveVoice(
 
 /** Send a message to Genie and hand over each event as it arrives. */
 export async function streamChat(
-  body: { message: string; chat_id: string | null; ask_id: string | null; keep_limits: boolean; script: Script },
+  body: {
+    message: string
+    chat_id: string | null
+    ask_id: string | null
+    keep_limits: boolean
+    script: Script
+    is_call: boolean
+  },
   onEvent: (event: ChatEvent) => void,
 ): Promise<void> {
   const response = await request('POST', '/api/chat', body)
   const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader()
   let unread = ''
-  let isFinished = false
   while (true) {
     const { done, value } = await reader.read()
-    if (done && isFinished) return
     if (done) throw new Error('The answer stopped early')
     const parts = (unread + value).split('\n\n')
     unread = parts.pop() ?? ''
     for (const part of parts) {
       const event: ChatEvent = JSON.parse(part.slice('data: '.length))
-      isFinished = event.type === 'done'
       onEvent(event)
+      // The server only tidies up after this.
+      if (event.type === 'done') return
     }
   }
 }

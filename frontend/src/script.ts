@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext } from 'react'
+import knownWords from './hinglishWords.json'
 
 /** The letters Hindi is shown in. English always stays English. */
 export type Script = 'hinglish' | 'hindi'
@@ -20,7 +21,9 @@ export function useWriter(): (text: string) => string {
   return useCallback((text) => (script === 'hinglish' && hasHindi(text) ? writeHinglish(text) : text), [script])
 }
 
-// Speech is written down in Hindi letters. The rules below turn it into Hinglish, as people type it.
+// Speech is written down in Hindi letters. A word list turns it into Hinglish as people type it,
+// and the rules below write the words that are not in the list.
+const KNOWN_WORDS: Record<string, string> = knownWords
 
 const VOWELS: Record<string, string> = {
   अ: 'a', आ: 'aa', इ: 'i', ई: 'ee', उ: 'u', ऊ: 'oo', ए: 'e', ऐ: 'ai', ओ: 'o', औ: 'au', ऑ: 'o', ऋ: 'ri', ऍ: 'e',
@@ -38,25 +41,6 @@ const NUKTA = '़'
 const VIRAMA = '्'
 const NASALS = new Set(['ं', 'ँ'])
 const OTHERS: Record<string, string> = { 'ः': '', '।': '.', '॥': '.', ऽ: '' }
-
-// Words whose usual spelling no rule finds. Allergens and yes or no matter most here.
-const KNOWN_WORDS: Record<string, string> = {
-  मैं: 'main', में: 'mein', है: 'hai', हैं: 'hain', हूँ: 'hoon', हूं: 'hoon', हाँ: 'haan', हां: 'haan', नहीं: 'nahi',
-  मुझे: 'mujhe', मुझको: 'mujhko', चाहिए: 'chahiye', चाहिये: 'chahiye', क्या: 'kya', और: 'aur', वह: 'woh', वो: 'woh',
-  यह: 'yeh', ये: 'yeh', कुछ: 'kuch', बहुत: 'bahut', अच्छा: 'accha', लिए: 'liye', लिये: 'liye', दो: 'do', दे: 'de',
-  कर: 'kar', करो: 'karo', तीखा: 'teekha', मीठा: 'meetha', खाना: 'khana', पानी: 'paani', रुपये: 'rupaye', रुपए: 'rupaye',
-  रूपये: 'rupaye', तीन: 'teen', चार: 'char', पाँच: 'paanch', पांच: 'paanch', सौ: 'sau', बिना: 'bina', वाला: 'wala',
-  वाली: 'wali', वाले: 'wale', मूंगफली: 'moongfali', मूँगफली: 'moongfali', काजू: 'kaju', बादाम: 'badam', अखरोट: 'akhrot',
-  दूध: 'doodh', दही: 'dahi', घी: 'ghee', पनीर: 'paneer', अंडा: 'anda', अंडे: 'ande', मछली: 'machli', झींगा: 'jhinga',
-  गेहूं: 'gehu', गेहूँ: 'gehu', मैदा: 'maida', सोया: 'soya', एलर्जी: 'allergy', एलर्जिक: 'allergic', वेज: 'veg',
-  नॉनवेज: 'nonveg', नॉन: 'non', शाकाहारी: 'shakahari', चिकन: 'chicken', मटन: 'mutton', फिश: 'fish', एग: 'egg',
-  बिरयानी: 'biryani', बिरियानी: 'biryani', डोसा: 'dosa', इडली: 'idli', समोसा: 'samosa', समोसे: 'samose', पिज़्ज़ा: 'pizza',
-  पिज्जा: 'pizza', बर्गर: 'burger', नूडल्स: 'noodles', मंचूरियन: 'manchurian', थाली: 'thali', राइस: 'rice', फ्राइड: 'fried',
-  मसाला: 'masala', रोटी: 'roti', नान: 'naan', दाल: 'dal', चाय: 'chai', कॉफी: 'coffee', कॉफ़ी: 'coffee', लस्सी: 'lassi',
-  ऑर्डर: 'order', आर्डर: 'order', कैंसल: 'cancel', कैंसिल: 'cancel', प्लीज: 'please', प्लीज़: 'please', ओके: 'ok',
-  येस: 'yes', यस: 'yes', नो: 'no', मिनट: 'minute', प्लेट: 'plate', स्पाइसी: 'spicy', अंडर: 'under', लोगों: 'logon',
-  फ्रूट: 'fruit', कस्टर्ड: 'custard', स्वीट: 'sweet', कर्ड: 'curd', टिक्का: 'tikka', बजट: 'budget', एड्रेस: 'address',
-}
 
 interface Sound {
   text: string
@@ -87,9 +71,14 @@ function endsInVowel(sound: Sound | undefined): boolean {
   return Boolean(sound) && (sound!.hasOpenA || /[aeiou]$/.test(sound!.text))
 }
 
+/** One key for all the ways to write a word: with or without the dot, and with either nasal sign. */
+function wordKey(word: string): string {
+  return word.normalize('NFC').replaceAll(NUKTA, '').replaceAll('ँ', 'ं')
+}
+
 /** The 'a' is silent at the end of a word, and between two syllables that have a vowel. */
 function writeWord(word: string): string {
-  const known = KNOWN_WORDS[word.normalize('NFC')]
+  const known = KNOWN_WORDS[wordKey(word)]
   if (known) return known
   const sounds = readSounds(word)
   let isLastSilent = false

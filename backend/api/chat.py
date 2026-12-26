@@ -9,7 +9,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from backend.agent.loop import GenieTurn
-from backend.agent.phrases import Script
+from backend.agent.replies import read_goodbye
 from backend.agent.tools import connect_tools
 from backend.api.dependencies import AccountOwner, Database, client_ip
 from backend.api.streaming import NO_BUFFERING, format_event
@@ -56,27 +56,35 @@ def issue_genie_token(user_id: str) -> str:
     return token
 
 
-def save_turn(chat: Chat, token: str | None, microdollars: int) -> None:
+def delete_genie_token(token: str) -> None:
+    with SessionLocal() as db:
+        accounts.delete_token(db, token)
+
+
+def load_context(user_id: str) -> dict:
+    with SessionLocal() as db:
+        return describe_user(db, db.get_one(User, user_id))
+
+
+def save_turn(chat: Chat, microdollars: int) -> None:
     """The cost is saved first, so nothing that goes wrong later can hide it."""
     with SessionLocal() as db:
         chat_limits.record_spend(db, microdollars)
-        if token:
-            accounts.delete_token(db, token)
         chats.finish_turn(db, chat)
 
 
-async def answer(
-    chat: Chat, context: dict, message: str, script: Script, events: asyncio.Queue
-) -> None:
+async def answer(chat: Chat, body: ChatInput, events: asyncio.Queue) -> None:
     """Run one turn, save it, and end the event stream with None."""
     token = None
     turn = None
     try:
         async with asyncio.timeout(TURN_SECONDS):
+            loading = asyncio.create_task(run_sync(load_context, chat.user_id))
             token = await run_sync(issue_genie_token, chat.user_id)
             async with connect_tools(get_settings().genie_mcp_url, token) as tools:
-                turn = GenieTurn(chat, context, tools, events.put, script=script)
-                await turn.run(message)
+                options = {"script": body.script, "is_call": body.is_call}
+                turn = GenieTurn(chat, await loading, tools, events.put, **options)
+                await turn.run(body.message)
     except Exception:
         logger.exception("Genie could not finish a turn")
         if turn is None:
@@ -85,20 +93,24 @@ async def answer(
         text = "I could not finish that. If you had said yes to an order, check Past orders first."
         await events.put({"type": "error", "message": text})
     try:
-        await run_sync(save_turn, chat, token, turn.usage.cost_microdollars if turn else 0)
+        await run_sync(save_turn, chat, turn.usage.cost_microdollars if turn else 0)
     finally:
+        # The page goes on from here, so it never waits for the tidying up.
         await events.put({"type": "done"})
-        await events.put(None)
+        try:
+            if token:
+                await run_sync(delete_genie_token, token)
+        finally:
+            await events.put(None)
 
 
-async def stream_events(
-    chat: Chat, context: dict, message: str, script: Script
-) -> AsyncIterator[str]:
+async def stream_events(chat: Chat, body: ChatInput) -> AsyncIterator[str]:
     events: asyncio.Queue = asyncio.Queue()
-    task = asyncio.create_task(answer(chat, context, message, script, events))
+    task = asyncio.create_task(answer(chat, body, events))
     running_turns.add(task)
     task.add_done_callback(running_turns.discard)
-    await events.put({"type": "chat", "chat_id": chat.id})
+    is_quick = read_goodbye(body.message) is not None
+    await events.put({"type": "chat", "chat_id": chat.id, "is_quick": is_quick})
     while (event := await events.get()) is not None:
         yield format_event(event)
 
@@ -122,11 +134,11 @@ def send_message(
         if not body.keep_limits:
             carts.start_new_chat(db, user)
     chats.save_message(db, chat, body.message)
-    context = describe_user(db, user)
     # Hand the connection back now, or a few open streams would use up all of them.
     db.close()
-    events = stream_events(chat, context, body.message, body.script)
-    return StreamingResponse(events, media_type="text/event-stream", headers=NO_BUFFERING)
+    return StreamingResponse(
+        stream_events(chat, body), media_type="text/event-stream", headers=NO_BUFFERING
+    )
 
 
 @router.get("/{chat_id}")

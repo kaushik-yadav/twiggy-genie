@@ -1049,3 +1049,59 @@ async def test_a_yes_to_a_new_cart_checks_a_newer_limit(genie):
     turn = await user.send("yes")
     assert "did not add" in turn.text
     assert (await user.call("view_cart"))["restaurant_name"] == restaurant
+
+
+async def order_dosa(user):
+    await user.send("a masala dosa", [ADD_DOSA], [PREVIEW])
+    return await user.send("yes", is_call=True)
+
+
+async def test_thanks_after_an_order_ends_the_talk_without_a_model(genie):
+    user = genie()
+    placed = await order_dosa(user)
+    assert placed.text.endswith("Anything else?")
+    for message in ("No, thank you.", "ok", "that is all"):
+        turn = await user.send(message)
+        assert turn.text == "Enjoy your food. Bye!"
+        assert turn.events[-1] == {"type": "goodbye"}
+        assert turn.steps == []
+
+
+async def test_bye_never_orders_what_is_waiting(genie):
+    user = genie()
+    await user.send("a masala dosa", [ADD_DOSA], [PREVIEW])
+    turn = await user.send("bye")
+    assert "Nothing is ordered yet" in turn.text
+    assert turn.events[-1] == {"type": "goodbye"}
+    assert user.chat.pending is None
+    assert (await user.call("view_cart"))["items"]
+
+
+@pytest.mark.parametrize("words", ["Nahi, bas itna hi.", "no, that's all"])
+async def test_no_that_is_all_ends_the_talk_and_orders_nothing(genie, words):
+    user = genie()
+    await user.send("a masala dosa", [ADD_DOSA], [PREVIEW])
+    turn = await user.send(words)
+    assert turn.events[-1] == {"type": "goodbye"}
+    assert user.chat.pending is None
+    assert (await user.call("view_cart"))["items"]
+
+
+async def test_that_is_all_shows_the_order_when_the_cart_has_dishes(genie):
+    user = genie()
+    await user.call("add_to_cart", dish_id="D0001")
+    turn = await user.send("that's all")
+    assert [card["type"] for card in turn.cards] == ["preview"]
+    assert {"type": "goodbye"} not in turn.events
+
+
+async def test_thanks_before_an_order_goes_to_the_model(genie):
+    turn = await genie().send("thanks", "You are welcome.")
+    assert turn.text == "You are welcome."
+
+
+async def test_the_model_is_told_not_to_repeat_the_status_of_an_order(genie):
+    user = genie()
+    await order_dosa(user)
+    turn = await user.send("do you like samosas?", "Samosas are lovely.")
+    assert "Do not speak about its status" in turn.model.everything_shown()

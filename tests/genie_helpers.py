@@ -71,6 +71,7 @@ class GenieUser:
         model: ScriptedModel | None = None,
         food_part=None,
         script="hinglish",
+        is_call=False,
     ):
         """Send one message. The model must use up all of its scripted replies."""
         model = model or ScriptedModel(*replies)
@@ -85,7 +86,8 @@ class GenieUser:
             return Scope(food_part, left_out=cut_out(text, [food_part] if food_part else []))
 
         async with self.tools() as tools:
-            turn = GenieTurn(self.chat, self.context, tools, emit, model, find_food, script)
+            options = {"script": script, "is_call": is_call}
+            turn = GenieTurn(self.chat, self.context, tools, emit, model, find_food, **options)
             await turn.run(message)
         assert model.replies == []
         turn.events = events

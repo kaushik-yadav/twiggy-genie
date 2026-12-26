@@ -12,6 +12,7 @@ from websockets.exceptions import ConnectionClosed
 
 from backend.agent.cards import rupees
 from backend.agent.llm import TIMEOUT_SECONDS
+from backend.agent.menu_words import list_dish_names
 from backend.agent.phrases import Phrases, find_language
 from backend.config import get_settings
 
@@ -26,7 +27,16 @@ SPEAKING_MODEL = "gemini-3.8-flash-tts"
 SPEAKING_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 VOICE = "Sulafat"
 VOICE_STYLE = "warm, clear Indian English, brisk natural conversation pace"
-RECORDING = "A customer in India orders food by voice, in English, Hindi or Hinglish."
+RECORDING = (
+    "A customer in India talks to a food delivery app in Hinglish: Hindi mixed with English words. "
+    "Write it as people type it in chat, with English words in English spelling. For example: "
+    "'Mujhe kuch spicy chahiye, 300 rupees ke under. Aur kya options hain?'"
+)
+SPOKEN_WORDS = [
+    "Genie", "options", "order", "cart", "add", "cancel", "budget", "allergy", "spicy", "sweet",
+    "South Indian", "North Indian", "rupees", "under", "idli sambhar", "veg", "nonveg", "Jain",
+    "vegan", "gluten", "dairy", "peanut",
+]  # fmt: skip
 HEARING = {
     "type": "transcription",
     "audio": {
@@ -35,6 +45,7 @@ HEARING = {
                 "model": HEARING_MODEL,
                 "languages": ["en", "hi"],
                 "prompt": RECORDING,
+                "keywords": [*list_dish_names(), *SPOKEN_WORDS],
             },
             "noise_reduction": {"type": "near_field"},
         }

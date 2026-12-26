@@ -17,7 +17,7 @@ export interface Ear {
   /** A closed gate sends silence, so nothing is heard or written down. */
   setGate: (isOpen: boolean) => void
   /** Close the gate and wait for the last words. The next sentence starts empty. */
-  finishSentence: () => Promise<string>
+  finishSentence: (isComplete?: boolean) => Promise<string>
   /** Close the gate and forget what was said since the last sentence. */
   dropSentence: () => void
   close: () => void
@@ -145,7 +145,14 @@ export async function openEar(
       measure,
       close,
       setGate,
-      finishSentence: async () => {
+      finishSentence: async (isComplete = false) => {
+        if (isComplete) {
+          // It ends with a full stop and silence, so there are no words to wait for.
+          const text = sentence.trim()
+          setGate(false)
+          startNext()
+          return text
+        }
         // Sound still in the delay belongs to this sentence.
         await sleep(delay.delayTime.value * 1000)
         setGate(false)

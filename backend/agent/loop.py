@@ -38,11 +38,13 @@ from backend.agent.replies import (
     asks_to_cancel,
     asks_to_remove,
     asks_to_repeat,
+    begins_with_no,
     claims_options,
     exact_words,
     is_side_question,
     is_weak_yes,
     only_promises,
+    read_goodbye,
     read_reply,
     suggests_more,
     wants_another,
@@ -165,8 +167,10 @@ class GenieTurn:
         ask: AskModel = ask_model,
         find_food: FindFoodPart = find_food_part,
         script: Script = "hinglish",
+        is_call: bool = False,
     ):
         self.chat = chat
+        self.is_call = is_call
         self.context = context
         self.tools = tools
         self.emit = emit
@@ -231,6 +235,8 @@ class GenieTurn:
         if not pending and self.can_say_no() and read_reply(message, "offer") == "no":
             await self.say(self.phrases.get("none_of_those"))
             return
+        if await self.say_goodbye(message, pending):
+            return
         if asks_to_repeat(message) and await self.repeat_answer(pending):
             return
         if asks_for_review(message) and await self.review_order():
@@ -257,6 +263,40 @@ class GenieTurn:
         is_aside = self.was_refused or is_side_question(message)
         if pending and is_aside and self.is_order_still_open(pending):
             await self.wait_for_yes(pending, pending["card"])
+
+    async def say_goodbye(self, message: str, pending: dict | None) -> bool:
+        """End the talk without a model, or 'thanks' would only repeat the order status."""
+        kind = read_goodbye(message)
+        is_refusal = kind == "enough" and begins_with_no(message) and self.was_asked_to_order()
+        if kind is None or (pending and kind != "bye" and not is_refusal):
+            return False
+        was_placed = self.was_order_placed()
+        if kind in ("thanks", "pleased") and not was_placed:
+            return False
+        await self.load_cart()
+        has_dishes = bool(self.cart["items"])
+        if kind == "enough" and has_dishes and not is_refusal:
+            # 'That's all' after choosing dishes means: show me the order.
+            return await self.review_order()
+        self.finished = True
+        ending = "bye_after_order" if was_placed else "bye"
+        await self.say(self.phrases.get("bye_with_cart" if has_dishes else ending))
+        await self.emit({"type": "goodbye"})
+        return True
+
+    def was_asked_to_order(self) -> bool:
+        """True when Genie's last answer asked for a yes to an order."""
+        return any(card["type"] == "preview" for card in self.last_answer()["cards"])
+
+    def was_order_placed(self) -> bool:
+        """True when an order was placed in this chat and nothing was offered since."""
+        for entry in reversed(self.chat.messages):
+            steps = entry.get("steps", [])
+            if any(step["tool"] == PLACE_ORDER and step["ok"] for step in steps):
+                return True
+            if any(card["type"] != "order" for card in entry.get("cards", [])):
+                return False
+        return False
 
     def is_too_weak(self, message: str, pending: dict) -> bool:
         """A bare 'ok' never places an order. Checking an unsure one again is safe."""
@@ -559,6 +599,8 @@ class GenieTurn:
         self.finished = True
         await self.say(self.phrases.get("order_placed", restaurant=order["restaurant_name"]))
         await self.show(cards.order_card(order))
+        if self.is_call:
+            await self.say(self.phrases.get("anything_else"))
         cart = await self.tools.call("view_cart", {})
         if cart.ok:
             await self.emit({"type": "cart", "cart": cart.body})
@@ -754,6 +796,11 @@ class GenieTurn:
         if names_health(self.last_message()):
             state += "\nThey name a health condition. Never say that food is safe, healthy or fine "
             state += "for it. The app tells them to ask a doctor."
+        if self.is_call:
+            state += "\nThey are on a voice call. Use one short spoken sentence."
+        if self.was_order_placed():
+            state += "\nTheir order is placed and they were told. Do not speak about its status "
+            state += "unless this message asks for it."
         if self.phrases.language == "hinglish":
             state += "\nReply in Hinglish, in Latin letters."
         if self.phrases.language == "hindi":

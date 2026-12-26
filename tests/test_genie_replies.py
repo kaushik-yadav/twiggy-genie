@@ -18,6 +18,7 @@ from backend.agent.replies import (
     asks_to_repeat,
     is_weak_yes,
     only_promises,
+    read_goodbye,
     read_reply,
     wants_ideas,
 )
@@ -243,3 +244,28 @@ def test_only_the_exact_words_of_a_button_pick_a_dish(message, dish_id):
     picked = cards.find_tapped_dish(message, {"dishes": OFFERED})
     assert (picked or {}).get("dish_id") == dish_id
     assert cards.find_tapped_dish(message, None) is None
+
+
+@pytest.mark.parametrize(
+    ("message", "kind"),
+    [
+        ("Bye!", "bye"),
+        ("ok thank you, bye", "bye"),
+        ("कॉल काट दो", "bye"),
+        ("No, that's all.", "enough"),
+        ("bas itna hi", "enough"),
+        ("नहीं, बस।", "enough"),
+        ("Thank you.", "thanks"),
+        ("थैंक यू", "thanks"),
+        ("theek hai", "pleased"),
+        ("No.", "pleased"),
+        ("thanks, add a dosa", None),
+        ("bye bye peanuts, find me something safe", None),
+        ("is that all?", None),
+        ("stop", None),
+        ("bas ek dosa", None),
+        ("yes", None),
+    ],
+)
+def test_only_a_whole_message_ends_the_talk(message, kind):
+    assert read_goodbye(message) == kind
