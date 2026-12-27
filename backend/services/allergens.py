@@ -178,9 +178,11 @@ def parse_phrase(words: list[str], is_food_list: bool) -> set[str]:
     found = set()
     position = 0
     while position < len(words):
-        has_next_word = position + 1 < len(words)
-        pair = "".join(words[position : position + 2])
-        if has_next_word and look_up_exact(pair):
+        next_two = words[position : position + 2]
+        pair = "".join(next_two)
+        # 'One dosa and a coke' must not become 'anda', the Hindi word for egg.
+        can_join = len(next_two) == 2 and not all(is_connecting_word(word) for word in next_two)
+        if can_join and look_up_exact(pair):
             found.update(look_up_exact(pair))
             position += 2
             continue

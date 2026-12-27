@@ -310,7 +310,7 @@ Claude Code wrote most of the code, tests and docs under my direction. I planned
 
 **Where I pushed back**
 
-- **Slow calls:** Claude hid the 8 to 9 second wait behind phrases like "just a second". I had them removed and asked for the real delay to be cut. Speech now goes straight from the browser to the transcriber, and Genie's voice comes in the same stream as its answer. On the live site the first sound now comes about 2 seconds after the words are sent.
+- **Slow calls:** Claude hid the 8 to 9 second wait behind phrases like "just a second". I had them removed and asked for the real delay to be cut. Speech now goes straight from the browser to the transcriber, and Genie's voice comes in the same stream as its answer. On the live site the first sound now comes about 1.4 seconds after the words are sent.
 - **Hinglish:** I saw "rava upma" written as "garva upma", gave Claude examples like this, and asked it to compare other transcription models. We changed the model and gave it the dish names.
 - **Needless waiting:** I sent Claude a chat where Genie promised to search and then waited for me to say "go ahead". It now searches in the same answer.
 - **Taking back an allergy:** I told Genie I was not lactose intolerant after all, and it wanted to empty the whole cart. Now `remove_allergy` takes back one allergy named in the chat and leaves the profile alone.
