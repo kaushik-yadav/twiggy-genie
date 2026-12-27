@@ -24,6 +24,15 @@ describe('The words of a call', () => {
     expect(words.read()).toBe('two dosas')
   })
 
+  it('hears the next sentence when the one before was never finished', () => {
+    const words = new Transcript()
+    words.take({ hasStarted: true, guess: 'Yes,' })
+    words.startNext()
+    words.take({ hasStarted: true })
+    words.take({ words: 'Yes, order.', isComplete: true })
+    expect(words.read()).toBe('Yes, order.')
+  })
+
   it('waits for the last words, but not forever', () => {
     const words = new Transcript()
     words.take({ hasStarted: true })

@@ -29,7 +29,11 @@ export class Transcript {
 
   /** True when the words changed. */
   take(heard: Heard): boolean {
-    if (heard.hasStarted) this.isWriting = true
+    if (heard.hasStarted) {
+      this.isWriting = true
+      // Google does not always finish a sentence, and that must not hide the next one.
+      this.isLeftOver = false
+    }
     const before = this.read()
     if (!this.isLeftOver && heard.guess !== undefined) this.guess = heard.guess
     if (!this.isLeftOver && heard.words !== undefined) {
