@@ -317,3 +317,17 @@ FOODS = "kaddu milet lauki halwa pizza burger salad tamato sushi poha bhindi kar
 @pytest.mark.parametrize("food", FOODS.split())
 def test_everyday_foods_are_not_read_as_an_allergen(food):
     assert normalise_allergens([food]) == [food]
+
+
+@pytest.mark.parametrize(
+    ("message", "allergens"),
+    [
+        ("one dosa and a coke", []),
+        ("one masala dosa and a poem about rain", []),
+        ("no eggs and a dosa", ["egg"]),
+        ("no anda please", ["egg"]),
+        ("allergic to shell fish", ["shellfish"]),
+    ],
+)
+def test_and_a_is_not_the_hindi_word_for_egg(message, allergens):
+    assert find_allergens(message) == allergens
