@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1450 590" role="img" aria-labelledby="t d"><title id="t">How Twiggy Genie works</title><desc id="d">1: the web app sends a message to the REST API. 2: the API hands it to the Genie agent. 3: Genie asks the AI model which tool to use. 4: Genie calls that tool on the MCP server. 5: the core services check every safety rule. 6: the cart or order is saved in Neon Postgres. 7: the preview with the total goes back to the user, and only a clear yes places the order. Claude, Cursor and other assistants use the same MCP server with a bearer token.</desc><defs><marker id="hot" viewBox="0 0 12 12" refX="9" refY="6" markerWidth="14" markerHeight="14" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 1 12 6 0 11Z" fill="#b87a5a"/></marker><marker id="grey" viewBox="0 0 12 12" refX="9" refY="6" markerWidth="14" markerHeight="14" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 1 12 6 0 11Z" fill="#59626d"/></marker></defs>
+<rect x="1" y="1" width="1448" height="588" rx="14" fill="#0d1117" stroke="#2a313a" stroke-width="1.5"/>
+<g transform="translate(23.0 21.0) scale(0.750)"><g fill="#c5ccd4"><path d="M20 13C20 6 14 3.5 8 3.5 8 9.5 13 13 20 13Z"/><path d="M20 13c0-5 4-7.5 10-7.5C30 10.5 26 13 20 13Z"/><rect x="6" y="12" width="28" height="25" rx="12.5"/></g><g fill="#0d1117"><circle cx="15" cy="24" r="2.1"/><circle cx="25" cy="24" r="2.1"/></g></g>
+<text x="59" y="42" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="18" font-weight="700" fill="#c5ccd4" text-anchor="start" >Twiggy</text>
+<rect x="1020" y="84" width="200" height="272" rx="16" fill="#14151a" stroke="#4f3b30" stroke-width="1.8" stroke-dasharray="7 6"/>
+<text x="1120" y="262" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#838c97" text-anchor="middle" >Diet and allergies</text>
+<text x="1120" y="287" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#838c97" text-anchor="middle" >Price limits</text>
+<text x="1120" y="312" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#838c97" text-anchor="middle" >Confirmation id</text>
+<text x="1120" y="337" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#838c97" text-anchor="middle" >Second yes over ₹2,000</text>
+<text x="140" y="118" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="20" font-weight="600" fill="#c5ccd4" text-anchor="middle" >Web app</text>
+<text x="140" y="141" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#838c97" text-anchor="middle" >chat, voice, cart</text>
+<text x="385" y="118" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="20" font-weight="600" fill="#c5ccd4" text-anchor="middle" >REST API</text>
+<text x="385" y="141" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#838c97" text-anchor="middle" >login and limits</text>
+<text x="630" y="118" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="20" font-weight="600" fill="#c5ccd4" text-anchor="middle" >Genie agent</text>
+<text x="630" y="141" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#838c97" text-anchor="middle" >plain Python loop</text>
+<text x="875" y="118" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="20" font-weight="600" fill="#c5ccd4" text-anchor="middle" >MCP server</text>
+<text x="875" y="141" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#838c97" text-anchor="middle" >12 tools at /mcp</text>
+<text x="1120" y="118" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="20" font-weight="600" fill="#c5ccd4" text-anchor="middle" >Core services</text>
+<text x="1120" y="141" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#838c97" text-anchor="middle" >every safety rule</text>
+<text x="1330" y="118" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="20" font-weight="600" fill="#c5ccd4" text-anchor="middle" >Neon Postgres</text>
+<text x="1330" y="141" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#838c97" text-anchor="middle" >carts and orders</text>
+<g transform="translate(140 196) scale(.68)" fill="#0d1117" stroke="#c5ccd4" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><rect x="-42" y="-34" width="84" height="56" rx="6"/><path d="M-54 34h108l-8-12H-46Z" fill="#232a32"/></g>
+<g transform="translate(126.5 177.5) scale(0.675)"><g fill="#c5ccd4"><path d="M20 13C20 6 14 3.5 8 3.5 8 9.5 13 13 20 13Z"/><path d="M20 13c0-5 4-7.5 10-7.5C30 10.5 26 13 20 13Z"/><rect x="6" y="12" width="28" height="25" rx="12.5"/></g><g fill="#0d1117"><circle cx="15" cy="24" r="2.1"/><circle cx="25" cy="24" r="2.1"/></g></g>
+<g transform="translate(385 196) scale(.68)" fill="#0d1117" stroke="#c5ccd4" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><rect x="-38" y="-37" width="76" height="22" rx="5"/><path d="M-24 -26h26"/><circle cx="22" cy="-26" r="3" fill="#5c8f6d" stroke="none"/><rect x="-38" y="-11" width="76" height="22" rx="5"/><path d="M-24 0h26"/><circle cx="22" cy="0" r="3" fill="#5c8f6d" stroke="none"/><rect x="-38" y="15" width="76" height="22" rx="5"/><path d="M-24 26h26"/><circle cx="22" cy="26" r="3" fill="#b87a5a" stroke="none"/></g>
+<g transform="translate(599.0 164.0) scale(1.550)"><g fill="#c5ccd4"><path d="M20 13C20 6 14 3.5 8 3.5 8 9.5 13 13 20 13Z"/><path d="M20 13c0-5 4-7.5 10-7.5C30 10.5 26 13 20 13Z"/><rect x="6" y="12" width="28" height="25" rx="12.5"/></g><g fill="#0d1117"><circle cx="15" cy="24" r="2.1"/><circle cx="25" cy="24" r="2.1"/></g></g>
+<g transform="translate(875 196) scale(.68)" fill="#0d1117" stroke="#c5ccd4" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><path d="M-20-38v20M20-38v20" stroke-width="6"/><path d="M-36-18h72v14a36 30 0 0 1-72 0Z" fill="#352a25"/><path d="M0 26v14" stroke-width="6"/></g>
+<g transform="translate(1120 196) scale(.68)" fill="#0d1117" stroke="#c5ccd4" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><path d="M0-40 36-27V-2C36 20 20 34 0 42-20 34-36 20-36-2v-25Z"/><path d="m-15 0 11 12 20-23" fill="none" stroke="#b87a5a" stroke-width="5"/></g>
+<g transform="translate(1330 196) scale(.68)" fill="#0d1117" stroke="#c5ccd4" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><path d="M-36-26v52c0 18 72 18 72 0v-52"/><ellipse cx="0" cy="-26" rx="36" ry="13" fill="#352a25"/><path d="M-36-8c0 18 72 18 72 0M-36 10c0 18 72 18 72 0" fill="none"/></g>
+<path d="M188 196H339" fill="none" stroke="#b87a5a" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#hot)"/>
+<circle cx="262" cy="196" r="17" fill="#0d1117"/><circle cx="262" cy="196" r="13" fill="#b87a5a"/>
+<text x="262" y="201.5" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="700" fill="#0d1117" text-anchor="middle" >1</text>
+<text x="262" y="172" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="400" fill="#838c97" text-anchor="middle" font-style="italic">message</text>
+<path d="M433 196H584" fill="none" stroke="#b87a5a" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#hot)"/>
+<circle cx="507" cy="196" r="17" fill="#0d1117"/><circle cx="507" cy="196" r="13" fill="#b87a5a"/>
+<text x="507" y="201.5" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="700" fill="#0d1117" text-anchor="middle" >2</text>
+<text x="507" y="172" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="400" fill="#838c97" text-anchor="middle" font-style="italic">chat</text>
+<path d="M678 196H829" fill="none" stroke="#b87a5a" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#hot)"/>
+<circle cx="752" cy="196" r="17" fill="#0d1117"/><circle cx="752" cy="196" r="13" fill="#b87a5a"/>
+<text x="752" y="201.5" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="700" fill="#0d1117" text-anchor="middle" >4</text>
+<text x="752" y="172" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="400" fill="#838c97" text-anchor="middle" font-style="italic">tool call</text>
+<path d="M923 196H1074" fill="none" stroke="#b87a5a" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#hot)"/>
+<circle cx="972" cy="196" r="17" fill="#0d1117"/><circle cx="972" cy="196" r="13" fill="#b87a5a"/>
+<text x="972" y="201.5" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="700" fill="#0d1117" text-anchor="middle" >5</text>
+<text x="972" y="172" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="400" fill="#838c97" text-anchor="middle" font-style="italic">check</text>
+<path d="M1168 196H1284" fill="none" stroke="#b87a5a" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#hot)"/>
+<circle cx="1246" cy="196" r="17" fill="#0d1117"/><circle cx="1246" cy="196" r="13" fill="#b87a5a"/>
+<text x="1246" y="201.5" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="700" fill="#0d1117" text-anchor="middle" >6</text>
+<text x="1246" y="172" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="400" fill="#838c97" text-anchor="middle" font-style="italic">save</text>
+<path d="M385 92V58Q385 44 399 44H1106Q1120 44 1120 58V80" fill="none" stroke="#59626d" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#grey)"/>
+<rect x="660" y="32" width="186" height="24" fill="#0d1117"/>
+<text x="753" y="49" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="400" fill="#838c97" text-anchor="middle" font-style="italic">cart, account, tracking</text>
+<text x="140" y="460" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="20" font-weight="600" fill="#c5ccd4" text-anchor="middle" >Live speech</text>
+<text x="140" y="483" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#838c97" text-anchor="middle" >Google</text>
+<text x="385" y="460" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="20" font-weight="600" fill="#c5ccd4" text-anchor="middle" >Real addresses</text>
+<text x="385" y="483" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#838c97" text-anchor="middle" >OpenStreetMap</text>
+<text x="630" y="460" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="20" font-weight="600" fill="#c5ccd4" text-anchor="middle" >AI models</text>
+<text x="630" y="483" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#838c97" text-anchor="middle" >OpenAI, Gemini as backup</text>
+<text x="875" y="460" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="20" font-weight="600" fill="#c5ccd4" text-anchor="middle" >Claude, Cursor</text>
+<text x="875" y="483" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#838c97" text-anchor="middle" >any MCP assistant</text>
+<g transform="translate(140 402) scale(.68)" fill="#0d1117" stroke="#c5ccd4" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><rect x="-14" y="-38" width="28" height="48" rx="14" fill="#352a25"/><path d="M-28-6a28 28 0 0 0 56 0M0 22v14M-16 37h32" fill="none"/></g>
+<g transform="translate(385 402) scale(.68)" fill="#0d1117" stroke="#c5ccd4" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><path d="M0 38C-22 12-30 2-30-10a30 30 0 0 1 60 0C30 2 22 12 0 38Z"/><circle cx="0" cy="-10" r="10" fill="#b87a5a" stroke="none"/></g>
+<g transform="translate(630 402) scale(.68)" fill="#0d1117" stroke="#c5ccd4" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><path d="M-16-42v84M-42 -16h84M0-42v84M-42 0h84M16-42v84M-42 16h84" fill="none"/><rect x="-31" y="-31" width="62" height="62" rx="9"/><path d="M4-20-13 5h11l-4 16L12-5H1Z" fill="#a88a4a"/></g>
+<g transform="translate(875 402) scale(.68)" fill="#0d1117" stroke="#c5ccd4" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><path d="M-42-32h84a7 7 0 0 1 7 7v40a7 7 0 0 1-7 7H-6l-20 17V22h-16a7 7 0 0 1-7-7v-40a7 7 0 0 1 7-7Z"/><path d="M-30-14h48M-30 3h32"/></g>
+<path d="M140 240V358" fill="none" stroke="#59626d" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#grey)"/>
+<text x="154" y="304" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="400" fill="#838c97" text-anchor="start" font-style="italic">microphone</text>
+<path d="M385 240V358" fill="none" stroke="#59626d" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#grey)"/>
+<text x="399" y="304" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="400" fill="#838c97" text-anchor="start" font-style="italic">address</text>
+<path d="M630 242V358" fill="none" stroke="#b87a5a" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#hot)" marker-start="url(#hot)"/>
+<circle cx="630" cy="300" r="17" fill="#0d1117"/><circle cx="630" cy="300" r="13" fill="#b87a5a"/>
+<text x="630" y="305.5" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="700" fill="#0d1117" text-anchor="middle" >3</text>
+<text x="656" y="305" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="400" fill="#838c97" text-anchor="start" font-style="italic">which tool?</text>
+<path d="M875 364V242" fill="none" stroke="#59626d" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#grey)"/>
+<text x="889" y="304" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="400" fill="#838c97" text-anchor="start" font-style="italic">bearer token</text>
+<path d="M1120 357V520Q1120 534 1106 534H52Q38 534 38 520V210Q38 196 52 196H92" fill="none" stroke="#b87a5a" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#hot)"/>
+<circle cx="630" cy="534" r="17" fill="#0d1117"/><circle cx="630" cy="534" r="13" fill="#b87a5a"/>
+<text x="630" y="539.5" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="700" fill="#0d1117" text-anchor="middle" >7</text>
+<text x="630" y="568" font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="400" fill="#838c97" text-anchor="middle" font-style="italic">preview with the total. Only a clear yes places the order</text>
+</svg>
