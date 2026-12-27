@@ -151,8 +151,10 @@ Medians from a small test on the live site on 27 December 2026:
 
 | On the live site | Typed answer | First sound in a call, after your words are sent |
 |---|---|---|
-| A new request | 2.1 s (9 messages) | 1.9 s (6 messages) |
-| "Yes" or "make it two", handled in code | 0.3 s (4 messages) | 0.8 s (6 messages) |
+| A new request | 0.9 s (7 messages) | 1.4 s (7 messages) |
+| "Yes", handled in code | 0.3 s (2 messages) | 0.2 s (3 messages) |
+
+The first messages after a deploy or a quiet time are slower, because a server has to start: typed ones took 3 to 4 s right after the deploy. The first sound is often a sentence recorded beforehand.
 
 **Failures that changed the code**
 
