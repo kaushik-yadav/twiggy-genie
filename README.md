@@ -142,10 +142,17 @@ The full records are in [evals/results.json](evals/results.json) and [evals/resu
 - Of the 40 sample intents, 17 have a dish that fits everything, 17 have none in that city, and 6 are too vague and need a question. For the 17 without a fit, success means saying so and offering something close, not placing an order.
 - The prompt was improved while looking at these same cases, so expect a lower score on new wording.
 - Several early runs scored full marks only because the scorer was too kind. It now also checks quantities, limits saved, wrong claims and refusals without a next step.
-- Times were measured from a laptop in India, with the database in Singapore and over home internet. The live site runs next to the database, so it should be faster there.
+- The times above were measured on a laptop in India, with the database in Singapore. The live site runs next to the database and is faster, as the table below shows.
 - The times run through the MCP server over HTTP with several cases at once. The voice itself is not part of the evals.
 - A tool call is one step in Genie's trace. Reading the cart at the start of each turn is not counted.
 - The model is not fully predictable, so a rerun can differ by a case or two.
+
+Medians from a small test on the live site on 27 December 2026:
+
+| On the live site | Typed answer | First sound in a call, after your words are sent |
+|---|---|---|
+| A new request | 2.1 s (9 messages) | 1.9 s (6 messages) |
+| "Yes" or "make it two", handled in code | 0.3 s (4 messages) | 0.8 s (6 messages) |
 
 **Failures that changed the code**
 
@@ -300,7 +307,7 @@ Claude Code wrote most of the code, tests and docs under my direction. I planned
 
 **Where I pushed back**
 
-- **Slow calls:** Claude hid the 8 to 9 second wait behind phrases like "just a second". I had them removed and asked for the real delay to be cut. Speech now goes straight from the browser to the transcriber, and Genie's voice comes in the same stream as its answer. The first sound came after about 2 to 3 seconds for simple requests on my laptop.
+- **Slow calls:** Claude hid the 8 to 9 second wait behind phrases like "just a second". I had them removed and asked for the real delay to be cut. Speech now goes straight from the browser to the transcriber, and Genie's voice comes in the same stream as its answer. On the live site the first sound now comes about 2 seconds after the words are sent.
 - **Hinglish:** I saw "rava upma" written as "garva upma", gave Claude examples like this, and asked it to compare other transcription models. We changed the model and gave it the dish names.
 - **Needless waiting:** I sent Claude a chat where Genie promised to search and then waited for me to say "go ahead". It now searches in the same answer.
 - **Taking back an allergy:** I told Genie I was not lactose intolerant after all, and it wanted to empty the whole cart. Now `remove_allergy` takes back one allergy named in the chat and leaves the profile alone.
