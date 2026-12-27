@@ -4,6 +4,7 @@ import pytest
 from google.genai import types
 
 from backend.agent import cards
+from backend.agent.gemini import gemini_contents
 from backend.agent.llm import (
     OPENAI_PRICE,
     Message,
@@ -11,7 +12,6 @@ from backend.agent.llm import (
     ToolCall,
     ToolOutput,
     cost_in_microdollars,
-    gemini_contents,
 )
 from backend.agent.phrases import HINDI_PHRASES, PHRASES, is_hinglish
 from backend.agent.replies import (
@@ -30,6 +30,8 @@ from backend.agent.replies import (
         "yes", "Yes!", "YES PLEASE", "yes, place the order.", "ok", "go ahead", "haan ji",
         "haan, order kar do", "haan order karo", "confirm order", "yes order",
         "haanji", "हाँ", "yes 👍", "Yes, please place it", "confirm",
+        "Yes, that works.", "Yeah, you can you can order it.", "Yes, order.", "yes yes",
+        "Yes, go ahead and place the order.", "Yeah, sounds good, order it.",
     ],
 )  # fmt: skip
 def test_clear_yes(message):
@@ -46,6 +48,8 @@ def test_clear_no(message):
     [
         "yes but make it two", "yes?", "yes, and add naan", "yes no", "no yes", "yesterday",
         "ha ha ha", "", "👍", "please", "yes 2", "not yes", "yes if it has no peanuts",
+        "yes that works if it is mild", "you can order it tomorrow", "can you order it",
+        "yes you can order two", "that works but no onion",
         "say yes", "ok 👎", "do kar do", "\"yes\" is what he said", "yes\u200bno", "y",
     ],
 )  # fmt: skip
@@ -177,6 +181,17 @@ def test_a_promise_to_act_is_noticed(answer, expected):
 def test_natural_ways_to_say_yes(message):
     assert read_reply(message, "place_order") == "yes"
     assert not is_weak_yes(message)
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("that works", True), ("sounds good", True), ("ok, looks good", True),
+        ("yes, that works", False), ("yeah that works", False), ("you can order it", False),
+    ],
+)  # fmt: skip
+def test_agreeing_alone_is_too_weak_to_order(message, expected):
+    assert is_weak_yes(message) is expected
 
 
 @pytest.mark.parametrize(

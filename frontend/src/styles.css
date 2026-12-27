@@ -51,10 +51,10 @@
   --color-egg: var(--egg);
   --color-warn: var(--warn);
   --color-bad: var(--bad);
-  --animate-shimmer: shimmer 1.8s linear infinite;
+  --animate-shimmer: shimmer 3.6s linear infinite;
   --animate-blink: blink 5s infinite;
-  --animate-talk: talk 0.32s ease-in-out infinite alternate;
-  --animate-look: look 2.4s ease-in-out infinite;
+  --animate-talk: talk 0.44s ease-in-out infinite alternate;
+  --animate-look: look 4.2s ease-in-out infinite;
 }
 
 @layer base {
@@ -244,31 +244,19 @@
 
 .word {
   display: inline-block;
-  animation: word-in 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
-}
-
-.sifting {
-  animation: sift 1.4s ease-in-out infinite;
+  animation: word-in 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }
 
 @keyframes word-in {
   from {
     opacity: 0;
-    filter: blur(6px);
-    transform: translateY(0.4em);
+    transform: translateY(0.2em);
   }
 }
 
-@keyframes sift {
-  0%,
-  100% {
-    opacity: 0.18;
-    transform: scale(0.6);
-  }
-  45% {
-    opacity: 1;
-    transform: scale(1.15);
-  }
+/* Most answers take less than this, so the buttons do not blink with every message. */
+button:disabled {
+  transition: opacity 0.3s ease 0.5s;
 }
 
 /* From one page to the next. */

@@ -5,6 +5,8 @@ import type { SoundEvent } from './types'
 const SAMPLE_RATE = 24000
 // Enough sound in hand that a short wait on the network does not chop the first words.
 const START_DELAY_SECONDS = 0.08
+// 'Reply yes to place this order' takes this long, and the total comes before it.
+const CLOSING_WORDS_SECONDS = 2
 const CLIPS = import.meta.glob<string>('./voice/*.mp3', { eager: true, query: '?url', import: 'default' })
 
 interface Player {
@@ -100,6 +102,9 @@ export class Speech {
   private left: Uint8Array = new Uint8Array()
   private hasSound = false
   private hasEnded = false
+  private isAllPlaying = false
+  /** The user spoke during the closing words, so the total was already heard. */
+  wasAlmostDone = false
 
   readonly signal = this.control.signal
   /** The first sound is here, or there will be none. */
@@ -131,6 +136,9 @@ export class Speech {
   }
 
   stop(): void {
+    if (this.signal.aborted) return
+    const secondsLeft = this.startAt - (player?.context.currentTime ?? 0)
+    this.wasAlmostDone = this.isAllPlaying && secondsLeft <= CLOSING_WORDS_SECONDS
     this.end('interrupted')
   }
 
@@ -141,6 +149,7 @@ export class Speech {
   }
 
   private async finish(isWhole: boolean): Promise<void> {
+    this.isAllPlaying = isWhole
     await wait(this.startAt - player!.context.currentTime, this.signal)
     this.end(isWhole ? 'whole' : 'partly')
   }

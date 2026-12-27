@@ -420,6 +420,9 @@ def test_home_page_serves_the_web_app_or_the_docs(new_client, monkeypatch, tmp_p
     response = client.get("/")
     assert response.text == "<p>Twiggy</p>"
     assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
+    # The page holds nothing about a user, so one copy may serve everyone.
+    assert "max-age" in response.headers["vercel-cdn-cache-control"]
+    assert "vercel-cdn-cache-control" not in client.get("/api/health").headers
 
 
 def test_api_docs_show_both_logins_and_the_error_format(new_client):

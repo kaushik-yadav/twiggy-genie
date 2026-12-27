@@ -23,7 +23,7 @@ from backend.agent.replies import (
     wants_another,
     wants_ideas,
 )
-from backend.agent.scope import Scope, find_left_out_limits
+from backend.agent.scope import Scope, find_left_out_limits, is_plain_wish
 from backend.agent.tool_calls import ToolCalls
 from backend.agent.tools import ToolResult, failed, text_for_model
 from backend.agent.turn import MAX_TOOL_CALLS
@@ -49,10 +49,13 @@ class ModelTurn(ToolCalls):
         """Let the model call tools until it answers or shows something to confirm."""
         last_text = self.last_answer()["text"]
         # Both run at the same time, and nothing is done or shown before the check is back.
-        scope_check = asyncio.create_task(self.find_food(self.message, last_text))
+        scope_check = asyncio.create_task(self.sort_message(last_text))
         try:
             await self.save_named_allergies()
             await self.add_context()
+            if self.has_nothing_to_go_on() and not wants_ideas(self.message):
+                await self.ask_what_to_eat()
+                return
             await self.run_model(scope_check)
         finally:
             scope_check.cancel()
@@ -66,6 +69,20 @@ class ModelTurn(ToolCalls):
         # A question about the order already names it, so it needs no second card.
         if self.tracked_order and not self.cards:
             await self.show(cards.order_card(self.tracked_order))
+
+    async def ask_what_to_eat(self) -> None:
+        """'Something nice' always gets the same question, so no model is needed."""
+        self.asked = True
+        await self.say(self.phrases.get("what_to_eat"))
+        cuisines = self.context.get("cuisines_in_city", [])
+        if cuisines:
+            await self.show(cards.question_card(cuisines[:4]))
+
+    async def sort_message(self, last_text: str) -> Scope:
+        """No check is needed when every word is a dish or a plain word about ordering."""
+        if is_plain_wish(self.message):
+            return Scope(self.message)
+        return await self.find_food(self.message, last_text)
 
     async def save_named_allergies(self) -> None:
         """'I am allergic to peanuts' is saved here, whatever the model does next."""
@@ -175,6 +192,7 @@ class ModelTurn(ToolCalls):
                 continue
             # Text beside a tool call is only the model thinking aloud.
             if reply.text and not reply.tool_calls:
+                await self.tell_missing_place(reply.text)
                 await self.say_checked(reply.text, self.phrases.get("only_food"))
             has_failed = False
             # An allergy is saved before a search can fill the cart, in whatever order they came.
@@ -191,7 +209,7 @@ class ModelTurn(ToolCalls):
             await self.say(self.phrases.get("could_not_finish"))
 
     def list_tools(self) -> list[dict]:
-        return self.tools.list_for_model(self.can_ask, self.is_call)
+        return self.tools.list_for_model(self.can_ask)
 
     async def ask_once(self, offered_tools: list[dict]) -> ModelReply:
         reply = await self.ask(ModelRequest(INSTRUCTIONS, list(self.entries), offered_tools))

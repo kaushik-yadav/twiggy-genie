@@ -4,6 +4,7 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
 from backend.api.dependencies import Database, Shopper
+from backend.database import read_only
 from backend.schemas import ChatLimits, RecordId, SearchInput, StrictInput
 from backend.services import catalogue
 from backend.services.policy import PROFILE_DIETS, FoodLimits
@@ -45,6 +46,7 @@ def count_fit(choice: Annotated[FitInput, Query()], db: Database) -> FitOutput:
 @router.get("")
 def search(query: Annotated[SearchInput, Query()], user: Shopper, db: Database) -> SearchOutput:
     filters = catalogue.SearchFilters(**query.model_dump())
+    read_only(db)
     result = catalogue.search_restaurants(db, user, filters)
     return show_search(user, result, filters)
 
@@ -53,6 +55,7 @@ def search(query: Annotated[SearchInput, Query()], user: Shopper, db: Database) 
 def menu(
     restaurant_id: RecordId, query: Annotated[ChatLimits, Query()], user: Shopper, db: Database
 ) -> MenuOutput:
+    read_only(db)
     restaurant, views, limits = catalogue.get_menu(
         db, user, restaurant_id, query.diet, query.exclude_allergens
     )

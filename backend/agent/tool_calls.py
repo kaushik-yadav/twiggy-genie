@@ -6,6 +6,8 @@ from backend.agent.guard import is_other_script
 from backend.agent.llm import ToolCall
 from backend.agent.menu_words import (
     find_missing_words,
+    find_restaurants,
+    is_dish_name,
     is_from_name,
     names_a_price,
     only_names_veg_dishes,
@@ -25,6 +27,7 @@ from backend.services.allergens import (
     normalise_allergens,
     read_taken_back,
 )
+from backend.services.search_words import DIET_WORDS
 from backend.services.words import split_words
 
 # Filters that say what someone feels like. A saved diet or allergy does not.
@@ -37,13 +40,32 @@ def wants_choices(message: str) -> bool:
     return wants_ideas(message) or wants_another(message)
 
 
-def find_wanted_dishes(dishes: list[dict], arguments: dict) -> list[dict]:
+# Only the word right after it, so that 'a dosa with no peanuts' still wants a dosa.
+AVOIDED_FOOD = re.compile(r"\b(?:no|without|avoid|bina|allergic to)\s+(?:any\s+)?([a-z]+)")
+# They say when or for whom, not which dish.
+OPEN_WORDS = set("food dish meal lunch dinner".split()) | set(DIET_WORDS)
+
+
+def only_names_diet(message: str) -> bool:
+    """'Jain food' is a whole wish. 'Two of those, veg' is about a dish seen before."""
+    is_about_seen = re.search(
+        r"\b(?:it|this|that|these|those|them|same|isko|wo|woh|yeh?)\b", message
+    )
+    return not is_about_seen and any(word in DIET_WORDS for word in split_words(message))
+
+
+def find_wanted_dishes(
+    dishes: list[dict], arguments: dict, message: str, cuisines: dict[str, str]
+) -> list[dict]:
     """Dishes that surely are what was asked for. Anything less certain is left to the model."""
-    words = set(split_words(str(arguments.get("query") or "")))
+    words = set(split_words(str(arguments.get("query") or ""))) - OPEN_WORDS
     if not words:
         has_wish = any(arguments.get(name) is not None for name in WISHES)
-        return dishes if has_wish else []
-    return [dish for dish in dishes if words <= set(split_words(dish["name"]))]
+        return dishes if has_wish or only_names_diet(message.lower()) else []
+    named = [dish for dish in dishes if words <= set(split_words(dish["name"]))]
+    return named or [
+        dish for dish in dishes if words <= set(split_words(cuisines[dish["restaurant_name"]]))
+    ]
 
 
 class ToolCalls(CartCalls):
@@ -94,6 +116,8 @@ class ToolCalls(CartCalls):
                 cleaned.pop(limit, None)
             if name == "search_restaurants":
                 cleaned["sort_by"] = "price"
+        if name == "search_restaurants" and self.has_invented_cuisine(cleaned):
+            del cleaned["cuisine"]
         is_veg = cleaned.get("diet") == "veg"
         if is_veg and only_names_veg_dishes([*self.said_before, self.message]):
             del cleaned["diet"]
@@ -106,6 +130,9 @@ class ToolCalls(CartCalls):
         is_first = not self.said_before and not self.items_before
         return is_first and only_points_back(self.message)
 
+    def has_nothing_to_go_on(self) -> bool:
+        return self.can_ask and (is_vague(self.message) or self.points_at_nothing())
+
     def has_invented_price(self, arguments: dict) -> bool:
         """'Not too expensive' names no price, so a number for it would be a guess."""
         prices = [arguments.get(name) for name in ("max_price", "max_total")]
@@ -114,6 +141,15 @@ class ToolCalls(CartCalls):
             # A share of the limit they set, as for two portions.
             return False
         return bool(new) and not names_a_price([*self.said_before, self.message])
+
+    def has_invented_cuisine(self, arguments: dict) -> bool:
+        """'Chilli paneer from Desi Darbar 11' names no cuisine, and a wrong one would hide it."""
+        cuisine = set(split_words(str(arguments.get("cuisine") or "")))
+        said = set(split_words(" ".join([*self.said_before, self.message])))
+        if not cuisine or cuisine & said:
+            return False
+        query = str(arguments.get("query") or "")
+        return is_dish_name(query) or bool(query and find_restaurants(self.message))
 
     def is_known_price(self, price: int) -> bool:
         return price in (self.price_limit, self.dish_limit)
@@ -150,36 +186,97 @@ class ToolCalls(CartCalls):
         return is_diet_saved and is_price_saved and are_allergens_saved
 
     async def search(self, arguments: dict) -> ToolResult:
-        """In a call the model says at once what the search is for, so it is not asked again."""
+        """The model says at once what the search is for, so it is not asked again."""
         then = arguments.pop("then", None)
         portions = read_count(arguments.pop("portions", None))
+        close_cuisine = arguments.pop("close_cuisine", None)
         order_limit = arguments.pop("max_total", None)
         self.keep_it_milder(arguments)
         if arguments.get("max_price") is None and order_limit is not None:
             # The search only knows a price per dish, and one dish cannot cost more than the order.
             arguments["max_price"] = order_limit
-        if self.can_ask and (is_vague(self.message) or self.points_at_nothing()):
+        if self.has_nothing_to_go_on():
             # Also when the model made up a cuisine or a price by itself.
             message = "Their message has nothing to search on. Call ask_user."
             return failed("NOTHING_TO_SEARCH", message)
         result = await self.use_tool("search_restaurants", arguments)
-        if not self.is_call or not result.ok or self.found.not_found:
+        is_missing = result.ok and then in ("offer", "order") and not result.body["restaurants"]
+        if is_missing and self.can_offer_close():
+            close = await self.search_close(arguments, close_cuisine, portions, result.body)
+            if close:
+                await self.offer_close(close, portions, result.body)
+        if not result.ok or self.found.not_found:
             return result
         best = self.find_best_dishes(result.body, arguments.get("sort_by"), portions)
         if then == "offer" and best and wants_choices(self.message):
             dish_ids = [dish["dish_id"] for dish in best[:3]]
             await self.offer_dishes({"dish_ids": dish_ids, "portions": portions})
-        wanted = find_wanted_dishes(best, arguments)
-        wanted = [dish for dish in wanted if self.is_as_named(dish, arguments)]
+        cuisines = {entry["name"]: entry["cuisine"] for entry in result.body["restaurants"]}
+        wanted = find_wanted_dishes(best, arguments, self.message, cuisines)
+        wanted = [
+            dish for dish in wanted if self.is_as_named(dish, cuisines[dish["restaurant_name"]])
+        ]
         if then == "order" and wanted and not self.cart["items"]:
             return await self.order_best(wanted[0], portions, result)
+        # 'Chicken biryani' where only other chicken dishes are sold.
+        query = str(arguments.get("query") or "")
+        is_other = best and all(
+            find_missing_words(query, dish["name"], cuisines[dish["restaurant_name"]]) - OPEN_WORDS
+            for dish in best
+        )
+        if then == "order" and is_other and self.can_offer_close():
+            await self.offer_close(best, portions, result.body)
         return result
 
-    def is_as_named(self, dish: dict, arguments: dict) -> bool:
+    def can_offer_close(self) -> bool:
+        """A cart, a swap or a named restaurant needs the model."""
+        is_simple = not self.cart["items"] and self.spice_limit is None
+        return is_simple and not self.found.similar_names and not find_restaurants(self.message)
+
+    async def search_close(
+        self, arguments: dict, cuisine: object, portions: int, found: dict
+    ) -> list[dict]:
+        """Nothing fits, so look in the closest cuisine, with the same limits."""
+        if cuisine not in found["cuisines_in_city"] or not arguments.get("query"):
+            return []
+        wider = {name: value for name, value in arguments.items() if name != "query"}
+        tries = [{**wider, "cuisine": cuisine}]
+        if found["unsafe_dishes"]:
+            # An allergy can rule out a whole cuisine.
+            tries.append({name: value for name, value in wider.items() if name != "cuisine"})
+        for wish in tries:
+            close = await self.use_tool("search_restaurants", wish)
+            if not close.ok:
+                return []
+            best = self.find_best_dishes(close.body, wish.get("sort_by"), portions)
+            if best:
+                return best
+        return []
+
+    async def offer_close(self, dishes: list[dict], portions: int, found: dict) -> None:
+        """Say that their dish is not there, and show the closest ones."""
+        message = self.phrases.get("close_options")
+        if found["unsafe_dishes"]:
+            diets, allergens = cards.read_limits(found)
+            limits = cards.name_limits([diet for diet in diets if diet != "nonveg"], allergens)
+            message = self.phrases.get("close_and_safe", limits=limits)
+        dish_ids = [dish["dish_id"] for dish in dishes[:3]]
+        await self.offer_dishes({"message": message, "dish_ids": dish_ids, "portions": portions})
+
+    def is_as_named(self, dish: dict, cuisine: str) -> bool:
         """Code only adds a dish by itself when nothing they named is missing from it."""
-        cuisine = str(arguments.get("cuisine") or "")
-        missing = find_missing_words(self.message, dish["name"], cuisine) - {"veg"}
-        return not missing and not self.is_from_elsewhere(dish)
+        has_avoided_food = self.list_avoided() & set(split_words(dish["name"]))
+        is_other = self.list_missing(dish, cuisine) or self.is_from_elsewhere(dish)
+        return not has_avoided_food and not is_other
+
+    def list_avoided(self) -> set[str]:
+        return set(split_words(" ".join(AVOIDED_FOOD.findall(self.message.lower()))))
+
+    def list_missing(self, dish: dict, cuisine: str) -> set[str]:
+        """What they named and this dish is not, such as 'biryani' for a chicken roll."""
+        missing = find_missing_words(self.message, dish["name"], cuisine) - OPEN_WORDS
+        # The peanut in 'no peanuts' is not a dish they want.
+        return missing - self.list_avoided()
 
     def keep_it_milder(self, arguments: dict) -> None:
         if self.spice_limit is None:

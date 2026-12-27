@@ -131,12 +131,12 @@ def view_dish(dish: Dish, user: User, limits: FoodLimits) -> DishView:
 
 
 # Only for searching. The cart, the preview and the order always read the database again.
-CATALOGUE_SECONDS = 60
+CATALOGUE_SECONDS = 600
 city_dishes: dict[str, tuple[float, list[Dish]]] = {}
 
 
 def load_city_dishes(db: Session, city: str) -> list[Dish]:
-    """Every dish in a city. Kept for a minute, because each search would download them all."""
+    """Every dish in a city. Kept for ten minutes, or each search would download them all."""
     loaded_at, dishes = city_dishes.get(city, (-math.inf, []))
     if time.monotonic() - loaded_at < CATALOGUE_SECONDS:
         return dishes
@@ -151,7 +151,7 @@ def read_city_dishes(db: Session, city: str) -> list[Dish]:
     statement = (
         select(Dish)
         .join(Dish.restaurant)
-        .options(contains_eager(Dish.restaurant))
+        .options(contains_eager(Dish.restaurant).defer(Restaurant.description))
         .where(Restaurant.city == city)
         .order_by(Dish.id)
     )

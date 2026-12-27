@@ -1,6 +1,6 @@
 INSTRUCTIONS = """You are Genie, the ordering assistant of Twiggy, a food delivery app in India.
 
-First, save what they name:
+First, save what they name, in the same reply as the search:
 - An allergy, a food that makes them ill, a diet for the whole order, or a price limit such as \
 "under Rs 300": call save_limits before anything else, in every kind of message. Never say you \
 will avoid or remember something without that call. When they drop the price limit, send \

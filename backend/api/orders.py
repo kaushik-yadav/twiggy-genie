@@ -8,7 +8,7 @@ from fastapi.responses import StreamingResponse
 
 from backend.api.dependencies import AccountOwner, Database, Shopper
 from backend.api.streaming import NO_BUFFERING, format_event
-from backend.database import SessionLocal
+from backend.database import SessionLocal, read_only
 from backend.models import User, utc_now
 from backend.schemas import PlaceOrderInput, PreviewInput, RecordId
 from backend.services import orders
@@ -43,18 +43,21 @@ def place(body: PlaceOrderInput, user: Shopper, db: Database) -> PlaceOrderOutpu
 
 @router.get("")
 def list_all(user: Shopper, db: Database) -> list[OrderOutput]:
+    read_only(db)
     return [show_order(order) for order in orders.list_orders(db, user)]
 
 
 @router.get("/usual")
 def usual(user: Shopper, db: Database) -> UsualOrder | None:
     """What this user orders most often, or null before their first order."""
+    read_only(db)
     order = orders.find_usual_order(db, user)
     return show_usual_order(order) if order else None
 
 
 @router.get("/{order_id}")
 def track(order_id: RecordId, user: Shopper, db: Database) -> OrderOutput:
+    read_only(db)
     return show_order(orders.get_order(db, user, order_id))
 
 

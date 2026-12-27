@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from backend.api.dependencies import AccountOwner, Database, Shopper
+from backend.database import read_only
 from backend.schemas import AddToCartInput, CartItemUpdate, ChosenLimits, RecordId
 from backend.services import carts
 from backend.views import CartOutput, show_cart
@@ -10,6 +11,7 @@ router = APIRouter(prefix="/api/cart", tags=["cart"])
 
 @router.get("")
 def view(user: Shopper, db: Database) -> CartOutput:
+    read_only(db)
     return show_cart(user, carts.get_cart(db, user))
 
 

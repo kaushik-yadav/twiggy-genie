@@ -80,7 +80,7 @@ SHOW_ORDER_NOTE = {
     f"order is then shown for the user's yes. {NOTE_FOR_USER['description']}",
 }
 
-# Only in a call. The model decides with the search, so it is not asked again after it.
+# The model decides with the search, so it is not asked again after it.
 AFTER_SEARCH = {
     "then": {
         "type": "string",
@@ -94,6 +94,11 @@ AFTER_SEARCH = {
         "'something from Dosa Cafe', and for two different dishes.",
     },
     "portions": {"type": "integer", "minimum": 1, "description": "How many they want"},
+    "close_cuisine": {
+        "type": "string",
+        "description": "The one of cuisines_in_city that is closest to what they want. If "
+        "nothing fits, dishes from it are shown at once, so you are not asked again",
+    },
 }
 
 # Left out to save tokens, or because the model has no use for them.
@@ -156,7 +161,7 @@ class TwiggyTools:
         tool = self.tools.get(name)
         return bool(tool and tool.annotations and tool.annotations.destructive_hint)
 
-    def list_for_model(self, can_ask: bool, is_call: bool = False) -> list[dict]:
+    def list_for_model(self, can_ask: bool) -> list[dict]:
         listed = []
         for name, tool in self.tools.items():
             if name == PLACE_ORDER:
@@ -168,9 +173,13 @@ class TwiggyTools:
             if name in ("add_to_cart", "update_cart_item"):
                 properties = {**parameters["properties"], SHOW_ORDER: SHOW_ORDER_NOTE}
                 parameters = {**parameters, "properties": properties}
-            if name == "search_restaurants" and is_call:
+            if name == "search_restaurants":
                 properties = {**parameters["properties"], **AFTER_SEARCH}
-                parameters = {**parameters, "properties": properties, "required": ["then"]}
+                parameters = {
+                    **parameters,
+                    "properties": properties,
+                    "required": ["then", "close_cuisine"],
+                }
             description = tool.description or ""
             if name == "clear_cart":
                 # Genie takes back an allergy with remove_allergy, which keeps the cart.
