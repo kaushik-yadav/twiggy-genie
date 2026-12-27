@@ -6,6 +6,7 @@ import { useWriter, type Script } from '../script'
 import type { Cart, Message } from '../types'
 import { useCall, type CallStage } from '../useCall'
 import type { useChat } from '../useChat'
+import { useSteady } from '../useSteady'
 import { CardView } from './CardView'
 import { Genie, type Mood } from './Face'
 import { ScriptSwitch } from './ScriptSwitch'
@@ -37,8 +38,7 @@ function describeStage(stage: CallStage, isMuted: boolean, answer: Message | und
   if (stage === 'speaking') return 'Speak or tap Genie to interrupt'
   if (stage === 'ended') return 'Call ended'
   if (stage === 'listening') return isMuted ? 'Your microphone is off' : 'Listening'
-  const running = answer?.steps.filter((step) => step.ok === undefined).at(-1)
-  return running ? withRupeeSign(running.label) : 'Thinking'
+  return withRupeeSign(answer?.steps.at(-1)?.label ?? 'Thinking')
 }
 
 function formatTime(seconds: number): string {
@@ -52,10 +52,14 @@ export function CallScreen({ chat, cart, onScript, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const { stage, isMuted } = call
   const isOver = stage === 'ended'
-  const answer = chat.messages.filter((message) => message.role === 'assistant').at(-1)
+  const answers = chat.messages.filter((message) => message.role === 'assistant')
+  const answer = answers.at(-1)
   const said = chat.messages.filter((message) => message.role === 'user').at(-1)
   const words = stage === 'listening' ? call.heard : stage === 'thinking' ? (call.heard || said?.text) : answer?.text
-  const cards = stage === 'thinking' ? [] : (answer?.cards ?? [])
+  // The last card stays until the next one comes, or everything would jump with each message.
+  const isWaiting = stage === 'thinking' && !answer?.cards.length
+  const cards = (isWaiting ? answers.at(-2)?.cards : answer?.cards) ?? []
+  const status = useSteady(describeStage(stage, isMuted, answer), 500)
 
   useEffect(() => {
     if (!isOver || !call.isDone) return
@@ -102,7 +106,7 @@ export function CallScreen({ chat, cart, onScript, onClose }: Props) {
               <Genie mood={MOODS[stage]} className="size-[38%]" />
             </motion.button>
             <p className={stage === 'thinking' || stage === 'asking' ? 'shimmer' : 'text-soft'}>
-              {describeStage(stage, isMuted, answer)}
+              {status}
             </p>
             <p
               lang={languageOf(write(words ?? ''))}
@@ -113,14 +117,16 @@ export function CallScreen({ chat, cart, onScript, onClose }: Props) {
             {call.note && <Notice isBad={!isOver}>{call.note}</Notice>}
           </div>
           {cards.length > 0 && (
-            <div className="grid max-h-full gap-3 self-center overflow-y-auto py-2 max-lg:self-start">
+            <div
+              className={`grid max-h-full gap-3 self-center overflow-y-auto py-2 transition-opacity duration-500 max-lg:self-start ${isWaiting ? 'opacity-50' : ''}`}
+            >
               {cards.map((card, position) => (
                 <CardView
                   key={position}
                   card={card}
                   cart={cart}
                   isOpen={!chat.isBusy}
-                  canReply={!chat.isBusy && !isOver}
+                  canReply={!chat.isBusy && !isOver && !isWaiting}
                   onReply={call.reply}
                 />
               ))}

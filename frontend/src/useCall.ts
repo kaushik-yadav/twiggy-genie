@@ -1,6 +1,7 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { ApiError } from './api'
 import { describeMicrophoneProblem, mustAskForMicrophone, openEar, type Ear } from './ear'
+import { isAskedAgain } from './question'
 import { ScriptContext } from './script'
 import { loadClips, measureSpeech, playClip, Speech, type Reading } from './speech'
 import type { Message } from './types'
@@ -82,6 +83,7 @@ export function useCall(chat: ReturnType<typeof useChat>) {
   const wantsToTalk = useRef(false)
   // Kept when the user calls again, because the question is still waiting.
   const isQuestionHeard = useRef(true)
+  const lastSpoken = useRef<Message | null>(null)
   const script = useContext(ScriptContext)
   const scriptNow = useRef(script)
   scriptNow.current = script
@@ -190,7 +192,7 @@ export function useCall(chat: ReturnType<typeof useChat>) {
         // Still listening, because a short pause is not always the end.
         active.startSentence()
         if (!message || signal.aborted) continue
-        // A yes only counts when the user heard the whole question, or tapped its button.
+        // A yes only counts when the user heard the question, or tapped its button.
         const askId = !isQuestionHeard.current && tap === null ? null : newest.current.currentAskId()
         setNote('')
         const speech = new Speech()
@@ -216,7 +218,9 @@ export function useCall(chat: ReturnType<typeof useChat>) {
         if (signal.aborted) break
         if (answer?.error) setNote(answer.error)
         const questions = findQuestions(answer)
-        isQuestionHeard.current = reading === 'whole'
+        const isRepeated = !hasMoreToSay && isAskedAgain(lastSpoken.current, answer)
+        isQuestionHeard.current = reading === 'whole' || speech.wasAlmostDone || isRepeated
+        if (!hasMoreToSay) lastSpoken.current = answer
         if (reading === 'partly' && questions.length > 0) setNote(TAP_NOTE)
         if (answer?.isGoodbye && !hasMoreToSay) endReason ??= 'goodbye'
         if (answer && hasPlacedOrder(answer)) isAllDone = true

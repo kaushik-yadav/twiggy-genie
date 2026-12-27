@@ -52,6 +52,23 @@ async def test_a_message_becomes_a_preview_and_a_yes_places_it(genie):
     assert (await user.call("view_cart"))["items"] == []
 
 
+@pytest.mark.parametrize("message", ["Yes, that works.", "Yeah, you can you can order it."])
+async def test_a_yes_as_people_say_it_in_a_call_places_the_order(genie, message):
+    user = genie()
+    await user.send("a dosa", [ADD_DOSA], [PREVIEW], is_call=True)
+    turn = await user.send(message, is_call=True)
+    assert card_types(turn) == ["order"]
+    assert await count_orders(user) == 1
+
+
+async def test_agreeing_without_a_yes_orders_nothing(genie):
+    user = genie()
+    await user.send("a dosa", [ADD_DOSA], [PREVIEW], is_call=True)
+    turn = await user.send("sounds good", is_call=True)
+    assert card_types(turn) == ["preview"]
+    assert await count_orders(user) == 0
+
+
 async def test_the_model_never_gets_place_order_or_a_confirmation_id(genie):
     user = genie()
     first = await user.send("a dosa", [ADD_DOSA], [PREVIEW])

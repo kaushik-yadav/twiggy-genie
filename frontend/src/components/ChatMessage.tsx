@@ -4,6 +4,7 @@ import { useRef } from 'react'
 import { languageOf, withRupeeSign } from '../format'
 import { useWriter } from '../script'
 import type { Cart, Message, Step } from '../types'
+import { useSteady } from '../useSteady'
 import { CardView } from './CardView'
 import { Genie } from './Face'
 import { SpokenText } from './SpokenText'
@@ -41,32 +42,20 @@ function StepTrace({ steps, isOpen }: { steps: Step[]; isOpen: boolean }) {
   )
 }
 
-/** One line for whatever Genie does right now, in place of a growing list. */
+/** One line for what Genie does. A fast step is not shown on its own, or the line would flicker. */
 function WorkingLine({ steps }: { steps: Step[] }) {
-  const running = steps.filter((step) => step.ok === undefined).at(-1)
-  const label = running ? withRupeeSign(running.label) : steps.length > 0 ? 'Choosing what to say' : 'Reading your message'
+  const label = useSteady(withRupeeSign(steps.at(-1)?.label ?? 'Reading your message'))
   return (
-    <div className="grid gap-3">
-      <motion.p key={label} className="shimmer w-fit" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}>
-        {label}
-      </motion.p>
-      {running?.tool.startsWith('search') && <SiftingDots />}
-    </div>
-  )
-}
-
-/** Dishes passing by while Genie looks through them. */
-function SiftingDots() {
-  return (
-    <div className="grid w-fit grid-cols-[repeat(28,1fr)] gap-1.5" aria-hidden="true">
-      {Array.from({ length: 84 }, (_, index) => (
-        <span
-          key={index}
-          className="sifting size-1.5 rounded-full bg-text"
-          style={{ animationDelay: `${(index % 28) * 45 + ((index * 37) % 11) * 40}ms` }}
-        />
-      ))}
-    </div>
+    <motion.p
+      key={label}
+      className="shimmer w-fit"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      // An answer that comes at once needs no line at all.
+      transition={{ duration: 0.4, delay: steps.length === 0 ? 0.25 : 0 }}
+    >
+      {label}
+    </motion.p>
   )
 }
 

@@ -1,7 +1,7 @@
 import { useRef } from 'react'
 
-const WORD_MS = 26
-const LONGEST_WAIT_MS = 900
+const WORD_MS = 45
+const LONGEST_WAIT_MS = 1200
 
 /** Words come in one after the other while Genie answers. A saved answer is just there. */
 export function SpokenText({ text, isLive }: { text: string; isLive: boolean }) {

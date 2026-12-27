@@ -15,6 +15,11 @@ YES_PHRASES = [
 WEAK_YES_PHRASES = ["ok", "okay", "sure", "theek hai", "thik hai", "ठीक है", "ओके"]
 # Fine alone, but 'yeah, sure...' can be sarcasm.
 WEAK_WITH_OTHERS = [*WEAK_YES_PHRASES, "yeah"]
+# Clear after a yes, as in 'yes, that works', but too vague to spend money on their own.
+AGREEING_PHRASES = [
+    "that works", "that works for me", "works for me", "sounds good", "that sounds good",
+    "looks good", "that looks good", "thats right", "thats correct", "thats fine",
+]  # fmt: skip
 NO_PHRASES = [
     "no", "nope", "nah", "wait", "actually no", "no thanks", "not now", "stop", "leave it",
     "dont", "do not", "dont do it", "nahi", "nahin", "nai", "mat karo", "rehne do", "abhi nahi",
@@ -22,9 +27,13 @@ NO_PHRASES = [
 ]  # fmt: skip
 ORDER_PHRASES = [
     "place it", "place order", "place the order", "place my order", "order", "order it",
-    "order now", "confirm order", "confirm the order", "confirm my order", "order kar do",
-    "order kardo", "order karo", "order kar de", "order kar dijiye", "mangwa do", "manga do",
-    "mangwa dijiye", "ऑर्डर कर दो", "ऑर्डर कर दीजिए", "ऑर्डर कर दीजिये", "ऑर्डर करो", "आर्डर कर दो",
+    "order now", "you can order", "you can order it", "you can place it",
+    "you can place the order", "you can place my order", "go ahead and order",
+    "go ahead and order it", "go ahead and place it", "go ahead and place the order",
+    "lets order", "lets order it", "confirm order", "confirm the order", "confirm my order",
+    "order kar do", "order kardo", "order karo", "order kar de", "order kar dijiye", "mangwa do",
+    "manga do", "mangwa dijiye",
+    "ऑर्डर कर दो", "ऑर्डर कर दीजिए", "ऑर्डर कर दीजिये", "ऑर्डर करो", "आर्डर कर दो",
     "आर्डर कर दीजिए", "मंगवा दो", "मंगवा दीजिए", "मँगवा दो", "मंगा दो",
 ]  # fmt: skip
 CANCEL_PHRASES = [
@@ -84,7 +93,7 @@ Goodbye = Literal["bye", "enough", "thanks", "pleased"]
 
 # "Cancel it" says no to an order, but yes to cancelling one.
 EXTRA_YES = {
-    "place_order": ORDER_PHRASES,
+    "place_order": ORDER_PHRASES + AGREEING_PHRASES,
     "cancel_order": CANCEL_PHRASES,
     "clear_cart": CLEAR_PHRASES,
     "remove_allergy": ALLOW_PHRASES,
@@ -105,6 +114,7 @@ POLITE_WORDS = {
 }  # fmt: skip
 # Sounds and words people start with, mostly when they speak.
 OPENING_WORDS = {"um", "umm", "uh", "uhh", "er", "hmm", "oh", "hey", "sorry", "excuse", "me"}
+REPEATED_WORDS = re.compile(r"(?<!\S)(\S+(?: \S+){0,2})(?: \1)+(?!\S)")
 # "Say it again", but not "order it again".
 REPEAT_REQUEST = re.compile(
     r"(?:pardon )?(?:(?:can|could|will|would) you )?"
@@ -199,11 +209,16 @@ def contains_only(words: list[str], phrases: list[str]) -> bool:
     return bool(re.fullmatch(f"(?:(?:{choices})(?: |$))+", " ".join(words)))
 
 
+def drop_repeats(words: list[str]) -> list[str]:
+    """'You can you can order it', as people say it aloud, becomes 'you can order it'."""
+    return REPEATED_WORDS.sub(r"\1", " ".join(words)).split()
+
+
 def read_reply(message: str, action: str) -> Literal["yes", "no"] | None:
     """Decide if a whole message is a clear yes or no to one action. The model gets the rest."""
     if has_doubt(message):
         return None
-    words = [word for word in exact_words(message) if word not in POLITE_WORDS]
+    words = drop_repeats([word for word in exact_words(message) if word not in POLITE_WORDS])
     if contains_only(words, YES_PHRASES + EXTRA_YES[action]):
         return "yes"
     if contains_only(words, NO_PHRASES + EXTRA_NO[action]):
@@ -214,6 +229,8 @@ def read_reply(message: str, action: str) -> Literal["yes", "no"] | None:
 def is_weak_yes(message: str) -> bool:
     """'Ok' may only mean 'I see', so it is not enough to place an order."""
     words = [word for word in exact_words(message) if word not in POLITE_WORDS]
+    if contains_only(words, WEAK_YES_PHRASES + AGREEING_PHRASES):
+        return True
     return words != ["yeah"] and contains_only(words, WEAK_WITH_OTHERS)
 
 

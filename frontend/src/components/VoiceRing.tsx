@@ -34,7 +34,7 @@ export function VoiceRing({ stage, measure }: { stage: CallStage; measure: () =>
       pen.strokeStyle = getComputedStyle(board).color
       for (let ray = 0; ray < RAYS; ray++) {
         const fromTop = Math.min(ray, RAYS - ray)
-        const wave = (Math.sin(ray * 0.39 + time / 260) + 1) / 2
+        const wave = (Math.sin(ray * 0.39 + time / 700) + 1) / 2
         const voice = isCalm ? smooth * 0.5 : history[fromTop] * (0.65 + 0.35 * Math.sin(ray * 2.4) ** 2)
         const height = stage === 'thinking' && !isCalm ? wave * 0.3 : voice
         const angle = (ray / RAYS) * Math.PI * 2 - Math.PI / 2
