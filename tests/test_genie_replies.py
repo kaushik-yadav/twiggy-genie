@@ -4,6 +4,7 @@ import pytest
 from google.genai import types
 
 from backend.agent import cards
+from backend.agent.gemini import gemini_contents
 from backend.agent.llm import (
     OPENAI_PRICE,
     Message,
@@ -11,7 +12,6 @@ from backend.agent.llm import (
     ToolCall,
     ToolOutput,
     cost_in_microdollars,
-    gemini_contents,
 )
 from backend.agent.phrases import HINDI_PHRASES, PHRASES, is_hinglish
 from backend.agent.replies import (

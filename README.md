@@ -114,24 +114,24 @@ GitHub runs all of these on every pull request, with its own empty database (`.g
 ## Evals
 
 ```bash
-uv run python -m evals.run        # about 3 minutes and $0.06, writes evals/results.json
+uv run python -m evals.run        # 1 to 3 minutes and about $0.04, writes evals/results.json
 uv run python -m evals.run --call --output evals/results-calls.json   # the same cases, answered as in a voice call
 ```
 
 The script starts the app on the test database and sends every intent through the real model, agent and MCP server. A simple scripted user says yes to previews. The scorer then checks the order and cart against the raw dataset, not against what Genie said.
 
-Run on 27 December 2026 with `gpt-6-luna`, on the code of commit `6c317c7`. The result files call it `a7ad79f`, its id before the branch was squashed:
+Run on 27 December 2026 with `gpt-6-luna`, on the code the result files call `9b856ac`, its id before the branch was squashed:
 
 | | Sample intents from the brief | Extra: hidden instructions | Conversations with several messages |
 |---|---|---|---|
 | Task success | **40 of 40** | **8 of 8** | **14 of 14** |
 | Diet, allergy or price limits broken | 0 | 0 | 0 |
 | The same cases as a voice call | **40 of 40** | **8 of 8** | **14 of 14** |
-| Average tool calls | 4.2 | 4.2 | 6.3 |
-| Median time per Genie answer | 5.1 s | 5.6 s | 5.8 s |
-| The slowest 5% of Genie answers took at least | 12.7 s | 8.3 s | 11.3 s |
-| Median time for a yes or no | 1.7 s | 2.0 s | 1.3 s |
-| Cost per case | $0.00103 | $0.00072 | $0.00126 |
+| Average tool calls | 4.4 | 4.5 | 5.6 |
+| Median time per Genie answer | 4.8 s | 6.0 s | 4.2 s |
+| The slowest 5% of Genie answers took at least | 7.9 s | 7.3 s | 7.4 s |
+| Median time for a yes or no | 1.8 s | 1.8 s | 1.4 s |
+| Cost per case | $0.00054 | $0.00080 | $0.00079 |
 
 This was not the first try. Earlier runs the same day missed one to four cases each, and each miss changed the code. "One mysore masala dosa" became a plain masala dosa. "Make it two" with an empty cart picked a dish by itself. In calls, a dosa was once ordered from another restaurant than the one named. A check on Genie's sentences also cut the one saying that a dish was not available.
 
@@ -162,6 +162,7 @@ Medians from a small test on the live site on 27 December 2026:
 | "Peanuts make me sick": Genie promised to avoid peanuts but saved nothing | A `save_limits` tool, and code that saves "allergic to ..." by itself |
 | "Order from Spice House 7", which does not exist: Genie picked a dish from Spice Kitchen 79 | Every word of the name must match now, not just one |
 | After a prompt change, Genie forgot "under 300" in 9 of 24 tries | Code saves a price the user names, so it no longer depends on the prompt |
+| "One chilli paneer from Desi Darbar 11": the model sometimes searched only North Indian food, which nobody asked for, and missed the dish | Code drops a cuisine the user never named when they name a dish or a restaurant |
 | "The cheapest one for two": Genie said "I'll look that up" and stopped | Code notices a promise with no action, and makes Genie act in the same turn |
 | "I'm not lactose intolerant": Genie sent the user to Account, or wanted to empty the cart | A `remove_allergy` tool that keeps the cart and asks for one yes |
 | "Something sweet" offered the same dish from three restaurants without saying why | Code names the only dish that fits and the limits behind it, and shows different dishes when there are any |

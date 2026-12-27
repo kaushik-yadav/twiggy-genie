@@ -4,7 +4,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from backend.agent.llm import Message, ModelReply, ModelRequest, ask_model, drop_broken_characters
-from backend.agent.menu_words import find_restaurants, list_amounts
+from backend.agent.menu_words import find_restaurants, list_amounts, load_menu_words
 from backend.services.allergens import find_allergens
 from backend.services.search_words import DIET_WORDS
 from backend.services.words import split_words
@@ -94,6 +94,32 @@ def keep_restaurants(food: str, left_out: str) -> tuple[str, str]:
         food += f" from {name.title()}"
         left_out = re.sub(re.escape(name), " ", left_out, flags=re.IGNORECASE)
     return food, left_out
+
+
+# With only these and words from the menu, a message cannot ask for anything but food.
+PLAIN_WORDS = set(
+    "i want need get me us please can you a an the one two three four five six some something "
+    "with without no not under below within less than max rs rupees for people from mild spicy "
+    "more light hot sweet cheap cheapest best rated veg nonveg vegetarian vegan jain eggless "
+    "order add and or in minutes hungry options bhai yaar ek do teen char chahiye mangwa mangao "
+    "mangwao dedo dena de khana hai mujhe ke liye tak kam aur bina i'd i'll would like have show "
+    "find hi hey hello genie breakfast lunch dinner snack today tonight now".split()
+)
+PLAIN_TEXT = re.compile(r"[a-z0-9 ,.!?'₹]+")
+LONGEST_PLAIN_WISH = 12
+# A dish needs a count and a price, and longer rows of numbers could hide a text.
+MOST_NUMBERS = 2
+
+
+def is_plain_wish(message: str) -> bool:
+    """True when each word is known. One strange word is enough for the full check."""
+    text = message.lower().strip()
+    words = re.findall(r"[a-z0-9']+", text)
+    if not PLAIN_TEXT.fullmatch(text) or len(words) > LONGEST_PLAIN_WISH:
+        return False
+    numbers = [word for word in words if re.fullmatch(r"\d{1,4}", word)]
+    known = PLAIN_WORDS | load_menu_words()
+    return len(numbers) <= MOST_NUMBERS and all(word in known or word in numbers for word in words)
 
 
 # Small words the check may leave out around a dish.

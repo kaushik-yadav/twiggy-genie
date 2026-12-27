@@ -23,6 +23,7 @@ class Offers(Turn):
             return failed("INVALID_INPUT", "Send a question.")
         self.asked = True
         self.finished = True
+        await self.tell_missing_place(question)
         await self.say_checked(question, self.phrases.get("what_to_eat"))
         given = arguments.get("choices")
         choices = [str(choice) for choice in given] if isinstance(given, list) else []

@@ -352,7 +352,7 @@ async def test_a_preview_says_what_was_checked(genie):
 
 async def test_choices_of_the_wrong_type_are_left_out(genie):
     question = ("ask_user", {"question": "What do you like?", "choices": "Pizza"})
-    turn = await genie().send("something", [question])
+    turn = await genie().send("feed me", [question])
     assert card_types(turn) == []
     assert turn.text == "What do you like?"
 
@@ -383,7 +383,7 @@ async def test_the_model_is_told_which_dishes_were_shown_and_the_real_cart(genie
 async def test_genie_cannot_ask_twice_in_a_row(genie):
     user = genie()
     question = ("ask_user", {"question": "What do you like?", "choices": ["Pizza", "Dosa"]})
-    first = await user.send("something nice", [question])
+    first = await user.send("feed me", [question])
     assert card_types(first) == ["question"]
     second = await user.send("anything", [question], "Here is an idea.")
     assert "ask_user" not in [tool["name"] for tool in second.model.requests[0].tools]
@@ -394,7 +394,7 @@ async def test_genie_cannot_ask_twice_in_a_row(genie):
 
 async def test_a_plain_text_question_also_counts(genie):
     user = genie()
-    await user.send("something", "What do you like?")
+    await user.send("feed me", "What do you like?")
     turn = await user.send("anything", "Okay.")
     assert "ask_user" not in [tool["name"] for tool in turn.model.requests[0].tools]
 
@@ -445,8 +445,10 @@ async def test_restaurant_descriptions_never_reach_the_model(genie, db):
     descriptions = db.scalars(select(Restaurant.description)).all()
     user = genie()
     menu = ("get_menu", {"restaurant_id": "R001"})
-    turn = await user.send("food", [("search_restaurants", {"limit": 20}), menu], "Okay.")
+    calls = [("search_restaurants", {"limit": 20}), menu]
+    turn = await user.send("what is on the menu", calls, "Okay.")
     shown = turn.model.everything_shown()
+    assert "R001" in shown
     assert not [text for text in descriptions if text in shown]
 
 
@@ -991,7 +993,7 @@ async def test_a_dish_named_in_words_can_be_added_later(genie):
 
 async def test_choices_only_name_dishes_that_exist(genie):
     ask = ("ask_user", {"question": "Which one?", "choices": ["Gulab Jamun", "Jalebi"]})
-    turn = await genie().send("something nice", [ask])
+    turn = await genie().send("feed me", [ask])
     assert turn.cards == [{"type": "question", "choices": ["Gulab Jamun"]}]
 
 
@@ -1157,11 +1159,10 @@ async def test_in_a_call_one_model_answer_is_enough_to_offer_dishes(genie):
 @pytest.mark.parametrize(
     ("message", "search"),
     [
-        # A restaurant, or a dish that is not there, must not become its best rated dish.
+        # A restaurant that is not there must not become its best rated dish.
         ("something from Dosa Cafe", {"query": "Dosa Cafe"}),
-        ("a mutton dosa", {"query": "mutton dosa"}),
         # Nothing here says what to order.
-        ("make it two", {"query": None, "diet": "veg", "portions": 2}),
+        ("two of those please, veg", {"query": None, "portions": 2}),
     ],
 )
 async def test_an_unsure_match_is_left_to_the_model(genie, message, search):
@@ -1178,7 +1179,8 @@ async def test_a_named_restaurant_is_never_swapped_for_another(genie):
     user = genie()
     other = ("add_to_cart", {"dish_id": "D2114"})
     message = "one mysore masala dosa from Chaat Hub 1"
-    turn = await user.send(message, [MYSORE_DOSA], [other], "It is not there.")
+    look = ("search_restaurants", {"query": "mysore masala dosa", "then": "look"})
+    turn = await user.send(message, [look], [other], "It is not there.")
     assert (await user.call("view_cart"))["items"] == []
     assert "They want it from chaat hub 1" in turn.model.everything_shown()
 
@@ -1197,10 +1199,52 @@ async def test_egg_fried_rice_does_not_become_another_fried_rice(genie):
     assert (await user.call("view_cart"))["items"] == []
 
 
-async def test_something_nice_gets_a_question(genie):
-    ask = ("ask_user", {"question": "What are you in the mood for?", "choices": ["Dosa", "Thali"]})
-    turn = await genie().send("something nice", [("search_restaurants", {})], [ask])
-    assert card_types(turn) == ["question"]
+async def test_a_named_food_is_still_wanted_beside_one_to_avoid(genie):
+    user = genie(allergens=["egg"])
+    search = ("search_restaurants", {"query": "fried rice", "then": "order"})
+    await user.send("egg fried rice, no peanuts", [search], "Not without egg.")
+    assert (await user.call("view_cart"))["items"] == []
+
+
+@pytest.mark.parametrize(
+    ("message", "query"),
+    [("mysore masala dosa please", "mysore masala dosa"), ("a dosa from Chaat Hub 1", "dosa")],
+)
+async def test_a_cuisine_nobody_named_cannot_hide_a_dish(genie, message, query):
+    search = ("search_restaurants", {"query": query, "cuisine": "Chinese", "then": "look"})
+    turn = await genie().send(message, [search], "Here it is.")
+    assert "Dosa" in turn.model.everything_shown()
+    assert "couldn't find" not in turn.text
+
+
+async def test_a_cuisine_they_named_is_kept(genie):
+    user = genie()
+    search = ("search_restaurants", {"query": "paneer", "cuisine": "Chinese", "then": "order"})
+    turn = await user.send("chinese paneer please", [search])
+    assert "Chilli Paneer" in str(turn.cards)
+
+
+async def test_code_never_adds_a_dish_with_the_food_to_avoid(genie):
+    user = genie()
+    search = ("search_restaurants", {"query": "paneer", "then": "order"})
+    await user.send("something without paneer", [search], "What would you like?")
+    assert (await user.call("view_cart"))["items"] == []
+
+
+async def test_a_food_to_avoid_is_not_a_dish_they_want(genie):
+    user = genie()
+    search = ("search_restaurants", {"query": "dosa", "then": "order"})
+    turn = await user.send("a dosa with no peanuts please", [search])
+    assert card_types(turn) == ["preview"]
+
+
+async def test_a_dish_nobody_sells_becomes_an_offer_and_never_an_order(genie):
+    user = genie()
+    search = ("search_restaurants", {"query": "mutton dosa", "then": "order"})
+    turn = await user.send("a mutton dosa", [search])
+    assert card_types(turn) == ["offer"]
+    assert "couldn't find" in turn.text
+    assert (await user.call("view_cart"))["items"] == []
 
 
 async def test_choices_are_only_shown_to_someone_who_wants_them(genie):
@@ -1245,12 +1289,44 @@ async def test_a_full_cart_is_never_changed_by_a_search(genie):
     assert [(item["dish_id"], item["quantity"]) for item in items] == [("D0001", 1)]
 
 
-async def test_only_a_call_can_order_straight_from_a_search(genie):
+async def test_a_wish_that_only_names_a_diet_needs_one_model_answer(genie):
     user = genie()
-    turn = await user.send("a dosa", [search_for("order")], "Here you go.")
-    offered = next(tool for tool in turn.model.requests[0].tools if "search" in tool["name"])
-    assert "then" not in offered["parameters"]["properties"]
+    wish = ("search_restaurants", {"diet": "jain", "then": "order"})
+    turn = await user.send("jain food please", [wish])
+    assert card_types(turn) == ["preview"]
+    assert (await user.call("view_cart"))["applied_diets"] == ["jain"]
+
+
+async def test_close_dishes_are_shown_at_once_when_nothing_fits(genie):
+    user = genie(allergens=["egg"])
+    wish = {"query": "egg fried rice", "then": "order", "close_cuisine": "Chinese"}
+    turn = await user.send("egg fried rice please", [("search_restaurants", wish)])
+    assert card_types(turn) == ["offer"]
+    assert "couldn't find" in turn.text
+    assert "egg" in turn.text
     assert (await user.call("view_cart"))["items"] == []
+
+
+async def test_a_made_up_cuisine_is_left_to_the_model(genie):
+    wish = {"query": "sushi", "then": "order", "close_cuisine": "Martian"}
+    turn = await genie().send("sushi please", [("search_restaurants", wish)], "There is none.")
+    assert "offer" not in card_types(turn)
+
+
+async def test_a_missing_restaurant_is_always_said(genie):
+    wish = {"query": "Spice House 7", "then": "order", "close_cuisine": "Chinese"}
+    calls = [("search_restaurants", wish)]
+    turn = await genie().send("order from Spice House 7", calls, "Did you mean Spice Kitchen 79?")
+    assert "couldn't find a restaurant" in turn.text
+    assert "offer" not in card_types(turn)
+
+
+async def test_a_typed_wish_also_needs_one_model_answer(genie):
+    user = genie()
+    turn = await user.send("a dosa", [search_for("order")])
+    assert len(turn.model.requests) == 1
+    assert card_types(turn) == ["preview"]
+    assert await count_orders(user) == 0
 
 
 async def test_a_late_model_reply_gets_a_second_try(monkeypatch):
@@ -1434,10 +1510,8 @@ async def test_paneer_is_not_swapped_for_mutton(genie):
 
 
 async def test_make_it_two_with_nothing_before_it_asks(genie):
-    ask = ("ask_user", {"question": "Two of which dish?"})
-    guess = ("search_restaurants", {"query": "dabeli"})
-    turn = await genie().send("make it two", [guess], [ask])
-    assert (turn.text, turn.steps) == ("Two of which dish?", [])
+    turn = await genie().send("make it two")
+    assert (turn.text, turn.steps) == ("What do you feel like eating?", [])
 
 
 async def test_a_dish_that_was_not_found_is_always_said(genie):
@@ -1462,11 +1536,15 @@ async def test_no_price_limit_is_made_up(genie):
     assert turn.cards[0]["warnings"] == []
 
 
-async def test_a_vague_wish_is_not_filled_in_by_the_model(genie):
-    ask = ("ask_user", {"question": "What are you in the mood for?", "choices": ["Dosa", "Thali"]})
-    guess = ("search_restaurants", {"cuisine": "Chinese"})
-    turn = await genie().send("hi, something nice please", [guess], [ask])
-    assert (card_types(turn), turn.steps) == (["question"], [])
+async def test_a_vague_wish_gets_a_question_without_a_model(genie):
+    user = genie()
+    user.context["cuisines_in_city"] = ["Chinese", "Desserts"]
+    turn = await user.send("hi, something nice please")
+    assert turn.cards == [{"type": "question", "choices": ["Chinese", "Desserts"]}]
+    assert turn.text == "What do you feel like eating?"
+    assert turn.steps == []
+    later = await user.send("something nice", "Try a dosa.")
+    assert "ask_user" not in [tool["name"] for tool in later.model.requests[0].tools]
 
 
 async def test_nothing_is_milder_than_no_spice(genie):
@@ -1500,7 +1578,7 @@ async def test_a_yes_to_several_dishes_asks_which_one(genie):
 async def test_a_yes_to_an_open_question_gets_the_question_again(genie):
     user = genie()
     ask = ("ask_user", {"question": "What would you like to eat?", "choices": ["Dessert"]})
-    await user.send("something nice", [ask])
+    await user.send("feed me", [ask])
     turn = await user.send("yes")
     assert turn.text == "What would you like to eat?"
     assert turn.cards == [{"type": "question", "choices": ["Dessert"]}]

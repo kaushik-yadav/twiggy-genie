@@ -41,6 +41,14 @@ PHRASES = {
         "I couldn't find exactly that for you, but these come close.",
         "Bilkul wahi aapke liye nahi mila, par yeh kareeb hain.",
     ),
+    "close_and_safe": (
+        "I couldn't find that with your limits ({limits}), but these fit you.",
+        "Aapki limits ({limits}) ke saath woh nahi mila, par yeh aapke liye theek hain.",
+    ),
+    "no_such_place": (
+        "I couldn't find a restaurant with that name.",
+        "Is naam ka restaurant nahi mila.",
+    ),
     "good_match": ("This one looks good.", "Yeh wala badhiya rahega."),
     "which_one": ("Which one?", "Kaunsa wala?"),
     "which_one_or_none": (
@@ -204,6 +212,8 @@ HINDI_PHRASES = {
     "added": "बढ़िया चुनाव।",
     "some_options": "ये कुछ ऑप्शन हैं।",
     "close_options": "बिल्कुल वही आपके लिए नहीं मिला, पर ये उसके करीब हैं।",
+    "close_and_safe": "आपकी लिमिट ({limits}) के साथ वह नहीं मिला, पर ये आपके लिए ठीक हैं।",
+    "no_such_place": "इस नाम का रेस्टोरेंट नहीं मिला।",
     "good_match": "यह वाला बढ़िया रहेगा।",
     "which_one": "कौन सा वाला?",
     "which_one_or_none": "जो चाहिए उसे टैप कीजिए या उसका नाम बोलिए। कोई नहीं चाहिए तो नहीं बोलिए।",

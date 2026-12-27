@@ -11,6 +11,7 @@ from backend.agent.dish_wishes import (
     is_poor_swap,
     kind_of,
     list_named,
+    says_none,
 )
 from backend.agent.found_dishes import FoundDishes
 from backend.agent.guard import find_problem
@@ -128,6 +129,11 @@ class Turn:
         """Every word a model wrote for the user passes here."""
         problem = find_problem(text, self.known_status())
         await self.say(instead if problem else text)
+
+    async def tell_missing_place(self, text: str) -> None:
+        """'Did you mean Spice Kitchen 79?' must not hide that the place they named is not there."""
+        if self.found.similar_names and not says_none(text):
+            await self.say(self.phrases.get("no_such_place"))
 
     def known_status(self) -> str | None:
         """What a tool told this turn about the order."""

@@ -66,6 +66,12 @@ def find_restaurants(message: str) -> list[str]:
     return [name for name in names if name in load_restaurant_names()]
 
 
+def is_dish_name(query: str) -> bool:
+    """True for 'chilli paneer', but not for a single word such as 'paneer'."""
+    words = set(split_words(query))
+    return len(words) > 1 and any(words <= set(split_words(name)) for name in list_dish_names())
+
+
 def find_missing_words(message: str, *found: str) -> set[str]:
     """Menu words of a message that no found text has, such as 'egg' for a plain fried rice."""
     text = " ".join(message.lower().split())

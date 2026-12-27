@@ -44,7 +44,7 @@ Twiggy Genie lets a user order food from any MCP-capable assistant or from Twigg
 | `backend/agent/guard.py` | Checks every sentence from the model before it is shown |
 | `backend/agent/replies.py` | Decides if a message is a clear yes, a clear no, a goodbye or something else |
 | `backend/agent/menu_words.py` | Knows the words of the menu, so Genie only suggests food that is on it |
-| `backend/agent/llm.py` | Calls OpenAI, and Gemini when OpenAI fails |
+| `backend/agent/llm.py`, `gemini.py` | Calls OpenAI, and Gemini when OpenAI fails |
 | `backend/agent/prompt.py`, `tools.py` | What the model is told, and which tools it gets |
 | `backend/agent/voice.py`, `backend/api/voice.py` | Opens a locked line for live speech, and turns text into speech |
 | `backend/agent/speaker.py` | Reads an answer aloud while the rest of it is still being made |
@@ -57,6 +57,7 @@ Twiggy Genie lets a user order food from any MCP-capable assistant or from Twigg
 | `backend/schemas.py` | The input and output types that REST and MCP share |
 | `backend/models.py`, `seed.py` | The tables, and the script that creates them and loads the dataset |
 | `backend/geo.py` | Distance and travel time |
+| `backend/warm_up.py` | Loads what the first message needs when a new server starts |
 | `backend/views.py` | What callers may see. Restaurant descriptions are left out here |
 
 ## Data model
@@ -126,13 +127,13 @@ Each rule is checked in code, for REST, MCP and Genie alike. The last two rows a
 1. `POST /api/chat` claims the chat and counts the message against the limits. It then streams each step as it happens.
 2. Genie connects to the same MCP server as any other assistant, but inside the process, without the network in between. Code names the user, never the model.
 3. Code reads the message first. If the message is a tap on an offered dish, code adds that dish and shows the preview, without a model. If a question is waiting and the whole message is a clear yes, code acts on it. "Yes, but make it two" is not a clear yes, so it goes to the model.
-4. A small separate model call then quotes the parts of the message that are about food. Code checks that they are real quotes, drops the rest, and still keeps every allergy, diet and price it finds in the dropped parts.
-5. The main model picks tools, up to a fixed number of calls. After `preview_order` the turn stops and the app shows the total.
+4. A small separate model call then quotes the parts of the message that are about food. Code checks that they are real quotes, drops the rest, and still keeps every allergy, diet and price it finds in the dropped parts. A short message made only of menu words and plain ordering words, such as "one masala dosa", needs no such check.
+5. The main model picks tools, up to a fixed number of calls. With a search it also says what the results are for. Code adds the dish itself only when its name or a filter surely matches, so most orders need one model answer. If nothing fits, code says so and offers up to three close dishes, and never puts them in the cart. "Something nice" gets a question from code, without a model. After `preview_order` the turn stops and the app shows the total.
 6. Before any sentence from the model is shown, code looks for things it must not say: a promise, a wrong order status, a claim that a dish is safe for an illness, code, sums or a copy of its instructions. Such a sentence is replaced.
 7. The confirmation id is saved in `chats.pending`. The model never sees it, and has no `place_order` tool.
 8. Every question has its own `ask_id`, which the page sends back. A yes from an old tab cannot answer a newer question.
 9. A turn finishes on the server even if the browser closes, and the answer is there on the next visit.
-10. Voice adds one step on each side: speech becomes a normal message, and the answer is read aloud in the same stream. Fixed sentences such as "Anything else?" are recordings in Genie's voice, so they start at once. In a call the model says with its search what the results are for, and code adds the dish itself only when its name or a filter surely matches. A spoken yes passes the same checks as a typed one, and does not count if the user spoke before the question was read out.
+10. Voice adds one step on each side: speech becomes a normal message, and the answer is read aloud in the same stream. Fixed sentences such as "Anything else?" are recordings in Genie's voice, so they start at once. A spoken yes passes the same checks as a typed one, and does not count if the user spoke before the question was read out.
 11. Code recognises a goodbye, such as "no, all good" or "nahi, bas itna hi", and ends the call. The model is not asked, because it would repeat the order. After an order, 5 seconds without words end the call too, or 9 seconds in a noisy room.
 
 **The order of one turn.** `GenieTurn.answer` in `loop.py` tries these from top to bottom. The first six need no model.
@@ -170,7 +171,8 @@ Only the chat row carries over to the next message: `messages` (texts, cards and
 | The browser sends the microphone straight to Google with a one-time token | Going through our server made people wait. Google holds the token to one connection, one model, text only and a fixed time, whatever the page asks for |
 | The full time of a voice connection is paid when it opens | Only Google sees how long the page really listens, so an edited page cannot talk for free |
 | The web app is a chat with a live cart, without pages to browse food | The brief asks for ordering by talking, and one way to order is easier to keep safe. "Review order" and "Order again" go to Genie too |
-| The dishes of a city are kept in memory for a minute, for searches only | A search needs no trip to the database for them. The cart, preview and order always read fresh data |
+| The dishes of a city are kept in memory for ten minutes, for searches only | A search needs no trip to the database for them. The cart, preview and order always read fresh data |
+| The page is kept on Vercel's CDN, and a new server loads the menu and the AI library in the background | The page opens before the server is ready, and the first message does not wait for either |
 | Spoken Hindi is written in Latin letters with a word list, and by rule for unknown words | A listening model can write "options" in Hindi letters, and rules alone turned it into "opshans" |
 | Changing limits in the web app needs a web login, not an MCP token | An assistant could otherwise loosen the limits it is held to |
 | Search sorts by "best": 60% dish rating and 40% restaurant rating, minus one star for every 30 minutes and for every Rs 1,000 | A top restaurant far away is not the best answer to "something quick". Assistants can still sort by one of the three |

@@ -16,6 +16,9 @@ CONTENT_POLICY = (
 )
 PAGE_HEADERS = {
     "Cache-Control": "no-cache",
+    # Kept close to the user, so the page opens while the server is still starting.
+    # Vercel drops it with each new version of the site.
+    "Vercel-CDN-Cache-Control": "public, max-age=31536000",
     "Content-Security-Policy": CONTENT_POLICY,
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "same-origin",

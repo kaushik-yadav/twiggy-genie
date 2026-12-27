@@ -6,9 +6,11 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from starlette.exceptions import HTTPException
 
 from backend.api import accounts, carts, catalogue, chat, evaluation, orders, places, voice
+from backend.config import get_settings
 from backend.errors import TwiggyError, error_body, invalid_input_body
 from backend.mcp_server import build_mcp_app, mcp_server
 from backend.schemas import ErrorOutput
+from backend.warm_up import start_warm_up
 from backend.web import PAGE_HEADERS, WEB_FOLDER, WEB_PAGE, WebAssets
 
 mcp_app = build_mcp_app()
@@ -17,6 +19,8 @@ mcp_app = build_mcp_app()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Keep the MCP session manager running while the app is up."""
+    if get_settings().is_deployed:
+        start_warm_up()
     async with mcp_server.session_manager.run():
         yield
 
